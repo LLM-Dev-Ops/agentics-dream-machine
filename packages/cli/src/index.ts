@@ -56,6 +56,9 @@ function makeSink() {
   };
 }
 
+/** Flags that are always boolean and must never consume the next token as a value. */
+const BOOLEAN_FLAGS = new Set(['no-color']);
+
 /** Minimal flag parser: --key val, --key=val, --bool, positionals. */
 export function parseArgs(argv: string[]): { _: string[]; flags: Record<string, string | boolean> } {
   const _: string[] = [];
@@ -67,12 +70,13 @@ export function parseArgs(argv: string[]): { _: string[]; flags: Record<string, 
       if (eq !== -1) {
         flags[a.slice(2, eq)] = a.slice(eq + 1);
       } else {
+        const name = a.slice(2);
         const next = argv[i + 1];
-        if (next && !next.startsWith('--')) {
-          flags[a.slice(2)] = next;
+        if (!BOOLEAN_FLAGS.has(name) && next && !next.startsWith('--')) {
+          flags[name] = next;
           i++;
         } else {
-          flags[a.slice(2)] = true;
+          flags[name] = true;
         }
       }
     } else {
