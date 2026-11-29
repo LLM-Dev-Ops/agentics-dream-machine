@@ -42,6 +42,19 @@ describe('parseArgs', () => {
     expect(flags.env).toBe('e1');
     expect(flags['no-color']).toBe(true);
   });
+
+  it('--no-color (boolean flag) does not absorb a following bare positional', () => {
+    const { _, flags } = parseArgs(['tui', '--no-color', 'somefile.md']);
+    expect(flags['no-color']).toBe(true);
+    expect(_).toEqual(['tui', 'somefile.md']);
+  });
+
+  it('--path still consumes its value normally alongside --no-color', () => {
+    const { _, flags } = parseArgs(['tui', '--no-color', '--path', 'LEDGER.md']);
+    expect(flags['no-color']).toBe(true);
+    expect(flags.path).toBe('LEDGER.md');
+    expect(_).toEqual(['tui']);
+  });
 });
 
 describe('help / version', () => {
