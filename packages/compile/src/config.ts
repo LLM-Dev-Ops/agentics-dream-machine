@@ -96,7 +96,15 @@ export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
   }
   if (config.bonusModuli) {
     for (const k of Object.keys(config.bonusModuli)) {
-      if (!/^\d+$/.test(k)) errors.push(`bonusModuli key "${k}" must be an integer`);
+      if (!/^\d+$/.test(k)) {
+        errors.push(`bonusModuli key "${k}" must be an integer`);
+      } else if (Number(k) === 0) {
+        errors.push(
+          `bonusModuli key "0" is invalid: the compiled prompt presents it as a bash` +
+            ` "DAYINT % ${k} == 0" divisor, and "% 0" is a fatal bash arithmetic error` +
+            ` (division by 0), not a silent false`,
+        );
+      }
     }
   }
   return { ok: errors.length === 0, errors, warnings };

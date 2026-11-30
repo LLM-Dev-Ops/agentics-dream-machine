@@ -47,6 +47,16 @@ describe('validateConfig', () => {
   it('rejects a non-integer bonus modulus key', () => {
     expect(validateConfig({ ...metaharness, bonusModuli: { x: 'y' } }).ok).toBe(false);
   });
+  it('rejects a bonus modulus key of "0" (a bash "% 0" is a fatal arithmetic error, not a silent false)', () => {
+    const r = validateConfig({ ...metaharness, bonusModuli: { '0': 'crash-surface' } });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join()).toMatch(/division by 0/);
+  });
+  it('still accepts a well-formed bonus modulus alongside a rejected "0" key', () => {
+    const r = validateConfig({ ...metaharness, bonusModuli: { '25': 'vertical-packs', '0': 'crash-surface' } });
+    expect(r.ok).toBe(false);
+    expect(r.errors).toHaveLength(1);
+  });
 });
 
 describe('compile', () => {
