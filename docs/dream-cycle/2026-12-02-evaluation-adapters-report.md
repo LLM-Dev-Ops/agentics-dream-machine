@@ -185,8 +185,29 @@ non-algorithmic change).
 
 ## Reward-Hack Check
 
-Independent critic pass (adversarial self-review of this candidate, not the
-original author's framing):
+Independent critic pass: a fresh agent with no authorship stake in this
+candidate independently reproduced the evaluation receipt from scratch in
+this same working tree — re-ran `darwin evolve --sandbox real` itself
+(counted 171 files / 808K written, matching "~170"), swapped the pre-change
+`.gitignore` back in over the real leftover tree to directly measure the
+"before" `git add -n -A` count (172 entries: 171 sandbox files + `.gitignore`
+itself), restored the current `.gitignore` and reconfirmed a clean
+`git status --porcelain`, re-ran `npm test`/`build`/`lint`, and inspected
+`git diff 2fba255...HEAD --stat` line by line (3 files, all additions, 0
+deletions — no code, no test, no gate file touched). Verdict: **CONFIRMED**.
+
+The critic flagged two genuine residual gaps, not reasons to reject, but
+disclosed here rather than left implicit: (1) the gitignored
+`--sandbox/.metaharness/` tree still physically occupies the working
+directory and grows on every `darwin evolve` run (the critic's own run added
+a new generation directory on top of what was already there) — tonight's fix
+is git-hygiene only, not a fix for unbounded disk growth across repeated
+runs; recommendation #2 (disposable working directory) is the real fix for
+that, and remains open. (2) The `darwin` CLI itself printed a convergence
+warning during the critic's run ("can't distinguish mutated variants,
+evolution won't converge" in `--sandbox real` mode) — a real evaluation-
+substrate weakness, already tracked under #156/#157, and out of scope for
+this `.gitignore`-only candidate.
 
 - Did it weaken any benchmark, gate, or threshold? No — `.gitignore` is not
   evaluated by any test, gate, or CI check in this repo.
