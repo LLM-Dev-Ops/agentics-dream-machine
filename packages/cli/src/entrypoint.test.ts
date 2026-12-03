@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classifyEntrypointResult, classifyConfiguredEntrypoints } from './entrypoint.js';
+import { classifyEntrypointResult, classifyConfiguredEntrypoints, auditDarwinEvolveCommand } from './entrypoint.js';
 
 describe('classifyEntrypointResult', () => {
   it('flags a nonzero exit as blocked (reproduces npx @metaharness/flywheel: no bin field)', () => {
@@ -35,6 +35,53 @@ describe('classifyEntrypointResult', () => {
   it('treats exit 0 + stderr-only output as live (bench entrypoint may log to stderr)', () => {
     const r = classifyEntrypointResult({ code: 0, stdout: '', stderr: 'warning: slow test detected' });
     expect(r.verdict).toBe('live');
+  });
+});
+
+describe('auditDarwinEvolveCommand', () => {
+  it('flags this repo\'s configured darwin command for both defects (reproduced 2026-12-03)', () => {
+    const a = auditDarwinEvolveCommand('npx @metaharness/darwin evolve --sandbox real');
+    expect(a.isDarwinEvolve).toBe(true);
+    expect(a.missingRepoArg).toBe(true);
+    expect(a.repoArgToken).toBe('--sandbox');
+    expect(a.nonDifferentiatingSandbox).toBe(true);
+    expect(a.warnings).toHaveLength(2);
+    expect(a.warnings[0]).toContain('missing <repo> positional');
+    expect(a.warnings[1]).toContain('documented degenerate');
+  });
+
+  it('flags the missing-repo-arg defect alone when --sandbox is a genuine mode', () => {
+    const a = auditDarwinEvolveCommand('npx @metaharness/darwin evolve --sandbox mock');
+    expect(a.missingRepoArg).toBe(true);
+    expect(a.nonDifferentiatingSandbox).toBe(false);
+    expect(a.warnings).toHaveLength(1);
+    expect(a.warnings[0]).toContain('missing <repo> positional');
+  });
+
+  it('flags the non-differentiating-sandbox defect alone when a repo path is given', () => {
+    const a = auditDarwinEvolveCommand('npx @metaharness/darwin evolve .');
+    expect(a.missingRepoArg).toBe(false);
+    expect(a.repoArgToken).toBe('.');
+    expect(a.nonDifferentiatingSandbox).toBe(true);
+    expect(a.warnings).toHaveLength(1);
+  });
+
+  it('is clean for a correctly-shaped command (explicit repo + non-real sandbox)', () => {
+    const a = auditDarwinEvolveCommand('npx @metaharness/darwin evolve . --sandbox mock');
+    expect(a.missingRepoArg).toBe(false);
+    expect(a.nonDifferentiatingSandbox).toBe(false);
+    expect(a.warnings).toEqual([]);
+  });
+
+  it('is a no-op for commands that are not a darwin evolve invocation', () => {
+    expect(auditDarwinEvolveCommand('npm test')).toEqual({
+      isDarwinEvolve: false,
+      repoArgToken: undefined,
+      missingRepoArg: false,
+      nonDifferentiatingSandbox: false,
+      warnings: [],
+    });
+    expect(auditDarwinEvolveCommand('npx @metaharness/darwin version').isDarwinEvolve).toBe(false);
   });
 });
 

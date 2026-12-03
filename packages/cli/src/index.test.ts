@@ -220,6 +220,29 @@ describe('verify-entrypoint', () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain('no exec()');
   });
+
+  it('warns about a malformed darwin evolve command even though it classifies live', async () => {
+    // Reproduces 2026-12-03: this repo's configured darwin entrypoint is `live`
+    // (exit 0, non-empty stdout) yet is missing its <repo> positional and uses
+    // the non-differentiating default sandbox — classifyEntrypointResult alone
+    // cannot see either defect, so it must come from the command string itself.
+    const io = mockIOWithExec(async () => ({ code: 0, stdout: 'Darwin Mode — leaderboard', stderr: '' }));
+    const r = await run(
+      ['verify-entrypoint', 'darwin', '--cmd', 'npx @metaharness/darwin evolve --sandbox real'],
+      io,
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('darwin: live');
+    expect(r.out).toContain('darwin: warning: missing <repo> positional');
+    expect(r.out).toContain('darwin: warning:');
+    expect(r.out).toContain('documented degenerate');
+  });
+
+  it('prints no warning lines for a command that is not a darwin evolve invocation', async () => {
+    const io = mockIOWithExec(async () => ({ code: 0, stdout: '98 passed', stderr: '' }));
+    const r = await run(['verify-entrypoint', 'bench', '--cmd', 'npm test'], io);
+    expect(r.out).not.toContain('warning:');
+  });
 });
 
 describe('verify-entrypoints', () => {
@@ -275,6 +298,20 @@ describe('verify-entrypoints', () => {
     const r = await run(['verify-entrypoints'], mockIO({ 'dream.config.json': cfgJson }));
     expect(r.code).toBe(1);
     expect(r.err).toContain('no exec()');
+  });
+
+  it('warns about the darwin entry\'s malformed command alongside its (unaffected) verdict/exit code', async () => {
+    const io = mockIOWithExec(async (cmd) => {
+      if (cmd === 'npm test') return { code: 0, stdout: '98 passed', stderr: '' };
+      return { code: 0, stdout: 'Darwin Mode — leaderboard', stderr: '' };
+    }, { 'dream.config.json': cfgJson });
+    const r = await run(['verify-entrypoints'], io);
+    expect(r.out).toContain('bench: live');
+    expect(r.out).not.toMatch(/bench: warning:/);
+    expect(r.out).toContain('darwin: live');
+    expect(r.out).toContain('darwin: warning: missing <repo> positional');
+    expect(r.out).toContain('darwin: warning:');
+    expect(r.code).toBe(0); // warnings are additive — the worst-verdict exit code is unchanged
   });
 });
 

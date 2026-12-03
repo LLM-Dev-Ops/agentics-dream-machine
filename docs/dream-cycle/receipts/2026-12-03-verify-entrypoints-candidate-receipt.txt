@@ -1,0 +1,4 @@
+bench: live (exit 0) — produced output
+darwin: live (exit 0) — produced output
+darwin: warning: missing <repo> positional after "evolve" — darwin resolves the repo from the next token, not a flag, so "--sandbox" is parsed as the target repo path; reproduced 2026-12-03: this exact command creates "./--sandbox" and evolves that instead of the intended repo
+darwin: warning: --sandbox real (explicit or default-omitted) scores every mutated harness surface via the repo's own test command — documented degenerate (README "The evaluation substrate", ADR-099/102): finalScore stays flat and no non-baseline variant can ever win; EVALUATED=yes from this entrypoint alone is not evidence a harness-surface candidate was evaluated
