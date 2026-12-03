@@ -50,6 +50,86 @@ export function classifyEntrypointResult(r: ExecResult): EntrypointCheck {
   return { verdict: 'live', code: r.code, reason: 'produced output' };
 }
 
+/**
+ * Static audit of a `metaharness-darwin evolve` command string, independent of
+ * whatever `classifyEntrypointResult` says about its exit code/output.
+ *
+ * Reproduced 2026-12-03 (security-adversarial night): this repo's own
+ * `dream.config.json#evaluatorEntrypoints.darwin` — `npx @metaharness/darwin
+ * evolve --sandbox real` — is `live` (exit 0, non-empty stdout) by every
+ * existing check, yet it is doing something other than evaluating this repo:
+ *
+ * 1. **Missing `<repo>` positional.** Darwin's CLI resolves the target repo as
+ *    `resolve(process.argv[3] ?? cwd())` — the literal next token after
+ *    `evolve`, not a `--repo` flag. With no repo given, that token is
+ *    `--sandbox`, so Darwin treats the *string* `"--sandbox"` as the repo
+ *    path. Running the exact configured command from this repo's own root
+ *    reproducibly creates `./--sandbox/.metaharness/` and evolves that empty,
+ *    just-created directory — never this repository — leaving untracked
+ *    filesystem debris behind on every invocation.
+ * 2. **Non-differentiating `--sandbox`.** Even with a correct repo path,
+ *    `--sandbox real` (the default) scores every mutated harness surface via
+ *    the target repo's own test command, which upstream documents as
+ *    degenerate (README "The evaluation substrate", ADR-099/102 in
+ *    `ruvnet/metaharness`): `finalScore` is flat across all variants and no
+ *    non-baseline variant can ever win. Confirmed by running this exact
+ *    command tonight: `Delta over baseline: +0.000`, winner = baseline.
+ *
+ * Either defect alone means `EVALUATED=yes` built on this entrypoint's `live`
+ * verdict is not evidence a harness-surface candidate was meaningfully
+ * evaluated — the same "a bare success signal isn't proof of real work" gap
+ * ADR-0002 named for `live`/`suspicious-silent`, one layer deeper: `live` can
+ * still mean "ran against the wrong target" or "ran against the right target
+ * with a signal that cannot move." Pure string analysis — no execution.
+ */
+export interface DarwinEvolveAudit {
+  /** Whether `cmd` looks like an `evolve` invocation of `@metaharness/darwin` / `metaharness-darwin`. */
+  isDarwinEvolve: boolean;
+  /** The token Darwin's CLI would resolve as its repo path (`argv[3]`-equivalent), if any. */
+  repoArgToken: string | undefined;
+  /** True when that token is absent or itself a flag, so Darwin silently targets the wrong path. */
+  missingRepoArg: boolean;
+  /** True when `--sandbox` is omitted or explicitly `real` (the degenerate, non-differentiating default). */
+  nonDifferentiatingSandbox: boolean;
+  warnings: string[];
+}
+
+/** Classify a `metaharness-darwin evolve` command's argument shape. Pure — no I/O. */
+export function auditDarwinEvolveCommand(cmd: string): DarwinEvolveAudit {
+  const tokens = cmd.trim().split(/\s+/).filter(Boolean);
+  const evolveIdx = tokens.indexOf('evolve');
+  const isDarwinEvolve = evolveIdx !== -1 && tokens.some((t) => t.includes('darwin'));
+  if (!isDarwinEvolve) {
+    return { isDarwinEvolve, repoArgToken: undefined, missingRepoArg: false, nonDifferentiatingSandbox: false, warnings: [] };
+  }
+
+  const repoArgToken = tokens[evolveIdx + 1];
+  const missingRepoArg = !repoArgToken || repoArgToken.startsWith('-');
+
+  const sandboxIdx = tokens.indexOf('--sandbox');
+  const sandboxValue = sandboxIdx === -1 ? undefined : tokens[sandboxIdx + 1];
+  const nonDifferentiatingSandbox = sandboxValue === undefined || sandboxValue === 'real';
+
+  const warnings: string[] = [];
+  if (missingRepoArg) {
+    warnings.push(
+      `missing <repo> positional after "evolve" — darwin resolves the repo from the next token, ` +
+        `not a flag, so "${repoArgToken ?? '(nothing — falls back to cwd)'}" is parsed as the target ` +
+        `repo path; reproduced 2026-12-03: this exact command creates "./${repoArgToken ?? ''}" and ` +
+        `evolves that instead of the intended repo`,
+    );
+  }
+  if (nonDifferentiatingSandbox) {
+    warnings.push(
+      `--sandbox real (explicit or default-omitted) scores every mutated harness surface via the ` +
+        `repo's own test command — documented degenerate (README "The evaluation substrate", ` +
+        `ADR-099/102): finalScore stays flat and no non-baseline variant can ever win; EVALUATED=yes ` +
+        `from this entrypoint alone is not evidence a harness-surface candidate was evaluated`,
+    );
+  }
+  return { isDarwinEvolve, repoArgToken, missingRepoArg, nonDifferentiatingSandbox, warnings };
+}
+
 /** One configured evaluator entrypoint's classification, labelled with its config key + command. */
 export interface ConfiguredEntrypointResult extends EntrypointCheck {
   label: string;

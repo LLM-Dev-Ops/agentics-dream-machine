@@ -1,0 +1,25 @@
+note: --sandbox real (the default) scores variants by this repo's own test
+command, which cannot distinguish between mutated harness surfaces — every
+variant will score identically and evolution will not converge on anything
+(see README "The evaluation substrate", ADR-099/102). Pass --sandbox mock
+(fast, deterministic), --sandbox agent (executes the real surface code,
+still offline), or --sandbox llm-agent (genuine real-LLM signal, real API
+spend, ADR-273) for genuine evolutionary signal.
+
+Darwin Mode — leaderboard
+  0.985  baseline  [planner]  safety=1.00  pass=1.00 ◀ winner
+  0.985  g1_v0  [planner]  safety=1.00  pass=1.00
+  0.985  g1_v1  [toolPolicy]  safety=1.00  pass=1.00
+  0.985  g1_v2  [reviewer]  safety=1.00  pass=1.00
+  0.985  g1_v3  [toolPolicy]  safety=1.00  pass=1.00
+  0.985  g2_v0  [reviewer]  safety=1.00  pass=1.00
+  0.985  g2_v1  [planner]  safety=1.00  pass=1.00
+  0.985  g2_v2  [contextBuilder]  safety=1.00  pass=1.00
+  0.985  g2_v3  [toolPolicy]  safety=1.00  pass=1.00
+  0.985  g2_v4  [scorePolicy]  safety=1.00  pass=1.00
+
+Winner: baseline
+Lineage: baseline
+Delta over baseline: +0.000
+
+Artifacts: /tmp/claude-0/-home-user-agentics-dream-machine/ab2dcc45-f50d-52e1-b294-8a778fe8eccc/scratchpad/darwin-eval/repo-copy/--sandbox/.metaharness
