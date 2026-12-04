@@ -183,6 +183,12 @@ export function verifyLedger(markdown: string): VerifyResult {
 export interface LearningSignals {
   /** No candidate PR merged in the last `window` nights → prefer tiny candidates. */
   zeroMergeStreak: boolean;
+  /** True only when `zeroMergeStreak` reflects real merge data (opts.mergedPrNumbers
+   *  was supplied); false when no merge data was given, so the caller can tell
+   *  "confirmed zero merges" apart from "merge status not checked" instead of the
+   *  signal silently defaulting to a false positive (same discipline as ADR-0002's
+   *  live/blocked/suspicious-silent entrypoint classification). */
+  mergeStatusKnown: boolean;
   /** A finding substring seen in >= 3 prior rows → duplicate direction, rotate. */
   duplicateDirections: string[];
   /** >= 3 consecutive gist self-scores < 5 → reduce to a single deep surface. */
@@ -212,11 +218,14 @@ export function learningSignals(rows: LedgerRow[], opts: SignalOptions = {}): Le
   const window = opts.window ?? 14;
   const recent = rows.slice(-window);
 
-  // Zero-merge streak: no PR in the window is known-merged.
+  // Zero-merge streak: no PR in the window is known-merged. Absence of merge data
+  // is NOT evidence of zero merges — it must be reported as "unknown", not folded
+  // into a false-positive warning.
   const merged = opts.mergedPrNumbers;
   const prsInWindow = recent.map((r) => prNumber(r.pr)).filter((n): n is string => !!n);
+  const mergeStatusKnown = merged !== undefined;
   const zeroMergeStreak =
-    prsInWindow.length > 0 && (!merged || prsInWindow.every((n) => !merged.has(n)));
+    mergeStatusKnown && prsInWindow.length > 0 && prsInWindow.every((n) => !merged!.has(n));
 
   // Duplicate directions: normalized finding text repeated >= 3 times.
   const counts = new Map<string, number>();
@@ -239,6 +248,7 @@ export function learningSignals(rows: LedgerRow[], opts: SignalOptions = {}): Le
 
   return {
     zeroMergeStreak,
+    mergeStatusKnown,
     duplicateDirections,
     lowScoreStreak,
     blockedEvalStreak,
