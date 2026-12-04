@@ -132,6 +132,15 @@ describe('ledger', () => {
   it('signals', async () => {
     const r = await run(['ledger', 'signals', '--path', 'L.md'], mockIO({ 'L.md': ledgerMd }));
     expect(JSON.parse(r.out)).toHaveProperty('zeroMergeStreak');
+    expect(JSON.parse(r.out).mergeStatusKnown).toBe(false);
+  });
+  it('signals --merged wires real merged PRs into zeroMergeStreak', async () => {
+    const r = await run(
+      ['ledger', 'signals', '--path', 'L.md', '--merged', '#8,9'],
+      mockIO({ 'L.md': ledgerMd }),
+    );
+    const out = JSON.parse(r.out);
+    expect(out.mergeStatusKnown).toBe(true);
   });
   it('append writes a row (bootstraps ledger if missing)', async () => {
     const io = mockIO();
@@ -291,10 +300,14 @@ describe('tui', () => {
     const frame = renderDashboard(emptyLedger(), { noColor: true });
     expect(frame).toContain('no dream nights yet');
   });
-  it('shows a zero-merge warning', () => {
+  it('shows a zero-merge warning only when merge status is actually known', () => {
     let md = emptyLedger();
     for (let i = 0; i < 14; i++) md = appendRow(md, sampleRow({ pr: `#${i}`, verdict: 'INCONCLUSIVE' }));
-    const frame = renderDashboard(md, { noColor: true });
-    expect(frame).toContain('zero merges');
+    const unknown = renderDashboard(md, { noColor: true });
+    expect(unknown).not.toContain('zero merges');
+    expect(unknown).toContain('merge status unknown');
+
+    const known = renderDashboard(md, { noColor: true, mergedPrNumbers: new Set() });
+    expect(known).toContain('zero merges');
   });
 });

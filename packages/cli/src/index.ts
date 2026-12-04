@@ -56,6 +56,13 @@ function makeSink() {
   };
 }
 
+/** Parse `--merged #8,#9 10` into a Set of bare PR numbers, or undefined if absent. */
+function parseMergedFlag(v: string | boolean | undefined): Set<string> | undefined {
+  if (typeof v !== 'string') return undefined;
+  const nums = v.split(/[,\s]+/).map((s) => s.replace(/^#/, '')).filter(Boolean);
+  return new Set(nums);
+}
+
 /** Minimal flag parser: --key val, --key=val, --bool, positionals. */
 export function parseArgs(argv: string[]): { _: string[]; flags: Record<string, string | boolean> } {
   const _: string[] = [];
@@ -91,14 +98,18 @@ Commands:
   compile [config] [--out FILE]                        Compile config → routine prompt
   schedule [config] [--out FILE] [--env ID]            Emit the /schedule routine body
   ledger verify   [--path LEDGER.md]                   Structurally verify a ledger
-  ledger signals  [--path LEDGER.md]                   Print STEP 1.1 learning signals
+  ledger signals  [--path LEDGER.md] [--merged #8,#9]  Print STEP 1.1 learning signals
   ledger stats    [--path LEDGER.md]                   Verdict distribution
   ledger append   --path L --date .. --deep .. ...     Append one row
   witness stamp   <report-file> <commit>               Compute the witness triple
   witness verify  <report-file> <commit> <witness>     Verify a claimed witness
   verify-entrypoint <label> --cmd "<command>"           Classify an evaluator entrypoint's liveness
   verify-entrypoints [config]                           Classify every evaluatorEntrypoints in a dream.config
-  tui             [--path LEDGER.md] [--no-color]      Render the dashboard
+  tui             [--path LEDGER.md] [--no-color] [--merged #8,#9]  Render the dashboard
+
+  --merged accepts a comma/space-separated list of PR numbers (# optional) that
+  are confirmed merged on GitHub (e.g. via "gh pr list --state merged --json number").
+  Without it, the zero-merge signal is reported as unknown, never as a false "zero".
   version | --version                                  Print version
   help    | --help                                     This help
 
@@ -198,7 +209,8 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         }
         if (sub === 'signals') {
           const { rows } = parseLedger(md);
-          sink.log(JSON.stringify(learningSignals(rows), null, 2));
+          const mergedPrNumbers = parseMergedFlag(flags.merged as string | boolean | undefined);
+          sink.log(JSON.stringify(learningSignals(rows, { mergedPrNumbers }), null, 2));
           return { code: 0, out: sink.out, err: sink.err };
         }
         if (sub === 'stats') {
@@ -327,7 +339,11 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         } catch {
           md = emptyLedger();
         }
-        sink.log(renderDashboard(md, { noColor: flags['no-color'] === true, repo: flags.repo as string | undefined }));
+        sink.log(renderDashboard(md, {
+          noColor: flags['no-color'] === true,
+          repo: flags.repo as string | undefined,
+          mergedPrNumbers: parseMergedFlag(flags.merged as string | boolean | undefined),
+        }));
         return { code: 0, out: sink.out, err: sink.err };
       }
 

@@ -116,6 +116,7 @@ describe('learning signals', () => {
     const { rows } = parseLedger(l);
     const s = learningSignals(rows, { mergedPrNumbers: new Set() });
     expect(s.zeroMergeStreak).toBe(true);
+    expect(s.mergeStatusKnown).toBe(true);
   });
 
   it('clears the zero-merge streak when a PR merged', () => {
@@ -123,6 +124,16 @@ describe('learning signals', () => {
     for (let i = 0; i < 14; i++) l = appendRow(l, row({ pr: `#${100 + i}` }));
     const { rows } = parseLedger(l);
     const s = learningSignals(rows, { mergedPrNumbers: new Set(['105']) });
+    expect(s.zeroMergeStreak).toBe(false);
+    expect(s.mergeStatusKnown).toBe(true);
+  });
+
+  it('reports merge status as unknown — never a false zero-merge — when no merge data is supplied', () => {
+    let l = emptyLedger();
+    for (let i = 0; i < 14; i++) l = appendRow(l, row({ pr: `#${100 + i}`, verdict: 'INCONCLUSIVE' }));
+    const { rows } = parseLedger(l);
+    const s = learningSignals(rows);
+    expect(s.mergeStatusKnown).toBe(false);
     expect(s.zeroMergeStreak).toBe(false);
   });
 
