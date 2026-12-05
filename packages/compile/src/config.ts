@@ -69,6 +69,7 @@ export interface ValidationResult {
 
 const CRON_RE = /^(\S+\s+){4}\S+$/;
 const FIXED_MINUTE_RE = /^(?:[0-9]|[1-5][0-9])$/;
+const PLAIN_INT_RE = /^\d+$/;
 
 /** Validate a dream.config, returning structured errors (never throws). */
 export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
@@ -81,9 +82,12 @@ export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
   if (typeof config.cron !== 'string' || !CRON_RE.test(config.cron.trim())) {
     errors.push('cron must be a 5-field expression');
   } else {
-    const [minute] = config.cron.trim().split(/\s+/);
+    const [minute, hour] = config.cron.trim().split(/\s+/);
     if (!FIXED_MINUTE_RE.test(minute)) {
       errors.push('cron minute field must be a single value from 0 to 59; minimum interval is 1 hour');
+    }
+    if (PLAIN_INT_RE.test(hour) && Number(hour) > 23) {
+      errors.push(`cron hour field "${hour}" is a plain integer out of range 0-23`);
     }
   }
   if (!config.slots || config.slots.length === 0) {

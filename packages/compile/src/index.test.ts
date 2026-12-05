@@ -39,6 +39,16 @@ describe('validateConfig', () => {
   it('accepts a fixed minute with an hourly or slower cadence', () => {
     expect(validateConfig({ ...metaharness, cron: '15 */2 * * *' }).ok).toBe(true);
   });
+  it('rejects a plain out-of-range cron hour', () => {
+    const result = validateConfig({ ...metaharness, cron: '0 24 * * *' });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join()).toMatch(/hour field "24" is a plain integer out of range/);
+  });
+  it('accepts a non-plain hour expression unchanged (step/range/wildcard)', () => {
+    for (const cron of ['0 */2 * * *', '0 9-17 * * *', '0 * * * *']) {
+      expect(validateConfig({ ...metaharness, cron }).ok).toBe(true);
+    }
+  });
   it('rejects empty slots', () => {
     const r = validateConfig({ ...metaharness, slots: [] });
     expect(r.ok).toBe(false);
