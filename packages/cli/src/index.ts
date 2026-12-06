@@ -9,6 +9,7 @@ import { compile, defaultConfig, validateConfig, type DreamConfig } from '@dream
 import {
   parseLedger,
   verifyLedger,
+  validateRow,
   appendRow,
   emptyLedger,
   learningSignals,
@@ -219,6 +220,12 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
             witness: (flags.witness as string) || '',
             priorFates: (flags.priorFates as string) || '',
           };
+          const rowErrors = validateRow(row);
+          if (rowErrors.length) {
+            sink.error(`✗ refusing to append — row violates the ledger schema:`);
+            rowErrors.forEach((e) => sink.error(`  - ${e}`));
+            return { code: 1, out: sink.out, err: sink.err };
+          }
           const next = appendRow(md, row);
           await io.writeFile(path, next);
           sink.log(`appended row to ${path} (verdict=${row.verdict})`);

@@ -145,14 +145,33 @@ export function appendRow(markdown: string, row: LedgerRow): string {
   return `${base}\n${renderRow(row)}\n`;
 }
 
-const VERDICTS: readonly string[] = ['ACCEPT', 'REJECT', 'INCONCLUSIVE'];
-const EVALS: readonly string[] = ['yes', 'no', 'blocked'];
+export const VERDICTS: readonly string[] = ['ACCEPT', 'REJECT', 'INCONCLUSIVE'];
+export const EVALS: readonly string[] = ['yes', 'no', 'blocked'];
 
 export interface VerifyResult {
   ok: boolean;
   errors: string[];
   warnings: string[];
   rowCount: number;
+}
+
+/**
+ * Structurally validate a single row against the ledger schema (verdict,
+ * evaluated, date). Shared by `verifyLedger` (read-time, whole file) and
+ * `ledger append` (write-time, single row) so both paths agree.
+ */
+export function validateRow(r: LedgerRow): string[] {
+  const errors: string[] = [];
+  if (r.verdict && !VERDICTS.includes(r.verdict)) {
+    errors.push(`verdict "${r.verdict}" not in ${VERDICTS.join('|')}`);
+  }
+  if (r.evaluated && !EVALS.includes(r.evaluated)) {
+    errors.push(`evaluated "${r.evaluated}" not in ${EVALS.join('|')}`);
+  }
+  if (r.date && !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) {
+    errors.push(`date "${r.date}" is not YYYY-MM-DD`);
+  }
+  return errors;
 }
 
 /** Structurally verify a ledger: header present, verdicts/evaluated in range. */
@@ -163,15 +182,7 @@ export function verifyLedger(markdown: string): VerifyResult {
     errors.push('ledger is missing the Date header row');
   }
   rows.forEach((r, i) => {
-    if (r.verdict && !VERDICTS.includes(r.verdict)) {
-      errors.push(`row ${i + 1}: verdict "${r.verdict}" not in ${VERDICTS.join('|')}`);
-    }
-    if (r.evaluated && !EVALS.includes(r.evaluated)) {
-      errors.push(`row ${i + 1}: evaluated "${r.evaluated}" not in ${EVALS.join('|')}`);
-    }
-    if (r.date && !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) {
-      errors.push(`row ${i + 1}: date "${r.date}" is not YYYY-MM-DD`);
-    }
+    for (const e of validateRow(r)) errors.push(`row ${i + 1}: ${e}`);
   });
   return { ok: errors.length === 0, errors, warnings, rowCount: rows.length };
 }

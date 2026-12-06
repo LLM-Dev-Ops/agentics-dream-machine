@@ -5,6 +5,7 @@ import {
   appendRow,
   renderRow,
   verifyLedger,
+  validateRow,
   learningSignals,
   verdictStats,
   escapeCell,
@@ -106,6 +107,31 @@ describe('verifyLedger', () => {
     const r = verifyLedger('just some text, no table');
     expect(r.ok).toBe(false);
     expect(r.errors.join()).toMatch(/header/);
+  });
+});
+
+describe('validateRow', () => {
+  it('accepts a schema-conformant row', () => {
+    expect(validateRow(row())).toEqual([]);
+  });
+
+  it('rejects a combined/free-text verdict (the defect found in rows 2-6 of this repo\'s own ledger)', () => {
+    const errors = validateRow(row({ verdict: 'ACCEPT / INCONCLUSIVE' }));
+    expect(errors.join()).toMatch(/verdict/);
+  });
+
+  it('rejects a free-text evaluated value', () => {
+    const errors = validateRow(row({ evaluated: 'partial' }));
+    expect(errors.join()).toMatch(/evaluated/);
+  });
+
+  it('agrees with verifyLedger on a known-bad ledger row', () => {
+    const l = appendRow(emptyLedger(), row({ verdict: 'MAYBE', evaluated: 'partial' }));
+    const { rows } = parseLedger(l);
+    const direct = validateRow(rows[0]);
+    const viaVerify = verifyLedger(l).errors;
+    expect(direct).toHaveLength(2);
+    expect(viaVerify).toHaveLength(2);
   });
 });
 
