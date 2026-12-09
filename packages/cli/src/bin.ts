@@ -12,6 +12,7 @@ const io: IO = {
   writeFile: (p, c) => writeFile(p, c, 'utf8'),
   now: () => new Date().toISOString().slice(0, 10),
   env: process.env,
+  isTTY: process.stdout.isTTY === true,
   exec: async (cmd) => {
     try {
       // 10x Node's 1 MiB default maxBuffer: a verbose `bench: npm test` run in a larger
