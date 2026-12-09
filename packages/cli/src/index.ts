@@ -27,6 +27,8 @@ export interface IO {
   writeFile(path: string, content: string): Promise<void>;
   now(): string; // YYYY-MM-DD
   env: Record<string, string | undefined>;
+  /** Whether stdout is an interactive terminal. Undefined = unknown (assume interactive). */
+  isTTY?: boolean;
   /** Run a shell command and capture its result. Optional: not every IO needs it. */
   exec?(cmd: string): Promise<ExecResult>;
 }
@@ -98,7 +100,8 @@ Commands:
   witness verify  <report-file> <commit> <witness>     Verify a claimed witness
   verify-entrypoint <label> --cmd "<command>"           Classify an evaluator entrypoint's liveness
   verify-entrypoints [config]                           Classify every evaluatorEntrypoints in a dream.config
-  tui             [--path LEDGER.md] [--no-color]      Render the dashboard
+  tui             [--path LEDGER.md] [--no-color|--color]  Render the dashboard
+                                                         (auto-disables color on NO_COLOR or non-TTY)
   version | --version                                  Print version
   help    | --help                                     This help
 
@@ -108,6 +111,20 @@ Docs: https://ruvnet.github.io/dream-machine/`;
 async function loadConfig(io: IO, path: string): Promise<DreamConfig> {
   const raw = await io.readFile(path);
   return JSON.parse(raw) as DreamConfig;
+}
+
+/**
+ * Resolve whether ANSI color should be suppressed, per the NO_COLOR convention
+ * (https://no-color.org: presence of the variable — any value — disables color)
+ * plus a non-TTY stdout (piped/redirected output). An explicit `--color` or
+ * `--no-color` flag always wins over both.
+ */
+function resolveNoColor(flags: Record<string, string | boolean>, io: IO): boolean {
+  if (flags.color === true) return false;
+  if (flags['no-color'] === true) return true;
+  if (io.env.NO_COLOR !== undefined) return true;
+  if (io.isTTY === false) return true;
+  return false;
 }
 
 /** Run a dream-machine command. Never throws — errors become {code:1}. */
@@ -327,7 +344,7 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         } catch {
           md = emptyLedger();
         }
-        sink.log(renderDashboard(md, { noColor: flags['no-color'] === true, repo: flags.repo as string | undefined }));
+        sink.log(renderDashboard(md, { noColor: resolveNoColor(flags, io), repo: flags.repo as string | undefined }));
         return { code: 0, out: sink.out, err: sink.err };
       }
 

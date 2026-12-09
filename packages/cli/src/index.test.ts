@@ -291,10 +291,55 @@ describe('tui', () => {
     const frame = renderDashboard(emptyLedger(), { noColor: true });
     expect(frame).toContain('no dream nights yet');
   });
+  it('noColor fully suppresses color, including the verdict column', () => {
+    const md = appendRow(emptyLedger(), sampleRow({ verdict: 'ACCEPT' }));
+    const frame = renderDashboard(md, { noColor: true });
+    expect(frame).not.toMatch(/\x1b\[/);
+  });
   it('shows a zero-merge warning', () => {
     let md = emptyLedger();
     for (let i = 0; i < 14; i++) md = appendRow(md, sampleRow({ pr: `#${i}`, verdict: 'INCONCLUSIVE' }));
     const frame = renderDashboard(md, { noColor: true });
     expect(frame).toContain('zero merges');
+  });
+
+  it('defaults to colored output on an interactive TTY with no flag', async () => {
+    const md = appendRow(emptyLedger(), sampleRow());
+    const io = mockIO({ 'L.md': md });
+    io.isTTY = true;
+    const r = await run(['tui', '--path', 'L.md'], io);
+    expect(r.out).toMatch(/\x1b\[/);
+  });
+
+  it('auto-disables color when stdout is not a TTY, with no flag', async () => {
+    const md = appendRow(emptyLedger(), sampleRow());
+    const io = mockIO({ 'L.md': md });
+    io.isTTY = false;
+    const r = await run(['tui', '--path', 'L.md'], io);
+    expect(r.out).not.toMatch(/\x1b\[/);
+  });
+
+  it('auto-disables color when NO_COLOR is set, even on a TTY', async () => {
+    const md = appendRow(emptyLedger(), sampleRow());
+    const io = mockIO({ 'L.md': md });
+    io.isTTY = true;
+    io.env.NO_COLOR = '';
+    const r = await run(['tui', '--path', 'L.md'], io);
+    expect(r.out).not.toMatch(/\x1b\[/);
+  });
+
+  it('--color overrides NO_COLOR and a non-TTY stdout', async () => {
+    const md = appendRow(emptyLedger(), sampleRow());
+    const io = mockIO({ 'L.md': md });
+    io.isTTY = false;
+    io.env.NO_COLOR = '1';
+    const r = await run(['tui', '--path', 'L.md', '--color'], io);
+    expect(r.out).toMatch(/\x1b\[/);
+  });
+
+  it('--no-color still wins with no auto-detection signals present', async () => {
+    const md = appendRow(emptyLedger(), sampleRow());
+    const r = await run(['tui', '--path', 'L.md', '--no-color'], mockIO({ 'L.md': md }));
+    expect(r.out).not.toMatch(/\x1b\[/);
   });
 });
