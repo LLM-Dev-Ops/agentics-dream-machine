@@ -39,6 +39,16 @@ describe('validateConfig', () => {
   it('accepts a fixed minute with an hourly or slower cadence', () => {
     expect(validateConfig({ ...metaharness, cron: '15 */2 * * *' }).ok).toBe(true);
   });
+  it('rejects a plain out-of-range cron hour', () => {
+    const result = validateConfig({ ...metaharness, cron: '0 24 * * *' });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join()).toMatch(/hour field "24" is a plain integer out of range/);
+  });
+  it('accepts a non-plain hour expression unchanged (step/range/wildcard)', () => {
+    for (const cron of ['0 */2 * * *', '0 9-17 * * *', '0 * * * *']) {
+      expect(validateConfig({ ...metaharness, cron }).ok).toBe(true);
+    }
+  });
   it('rejects empty slots', () => {
     const r = validateConfig({ ...metaharness, slots: [] });
     expect(r.ok).toBe(false);
@@ -47,6 +57,33 @@ describe('validateConfig', () => {
   it('rejects a non-integer bonus modulus key', () => {
     expect(validateConfig({ ...metaharness, bonusModuli: { x: 'y' } }).ok).toBe(false);
   });
+  it('rejects a bonus modulus key of "0" (a bash "% 0" is a fatal arithmetic error, not a silent false)', () => {
+    const r = validateConfig({ ...metaharness, bonusModuli: { '0': 'crash-surface' } });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join()).toMatch(/division by 0/);
+  });
+  it('still accepts a well-formed bonus modulus alongside a rejected "0" key', () => {
+    const r = validateConfig({ ...metaharness, bonusModuli: { '25': 'vertical-packs', '0': 'crash-surface' } });
+    expect(r.ok).toBe(false);
+    expect(r.errors).toHaveLength(1);
+  });
+  it.each([
+    ['an object', {}],
+    ['null', null],
+    ['a number', 123],
+    ['an empty string', ''],
+    ['a whitespace-only string', '   '],
+  ])('rejects a bonus modulus value that is %s', (_label, badSurface) => {
+    const r = validateConfig({
+      ...metaharness,
+      bonusModuli: { '25': badSurface as unknown as string },
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join()).toMatch(/bonusModuli\["25"\] must be a non-empty string/);
+  });
+  it('accepts a well-typed, non-empty bonus modulus value', () => {
+    expect(validateConfig({ ...metaharness, bonusModuli: { '25': 'vertical-packs' } }).ok).toBe(true);
+  });
 });
 
 describe('compile', () => {
@@ -54,6 +91,15 @@ describe('compile', () => {
 
   it('throws on an invalid config', () => {
     expect(() => compile({ ...metaharness, repo: '' })).toThrow(/invalid dream.config/);
+  });
+
+  it('throws instead of silently rendering a malformed bonusModuli value into the compiled prompt', () => {
+    // Before the bonusModuli value guard, this produced a compiled prompt
+    // containing the literal line "DAYINT % 25 == 0  -> add [object Object]"
+    // (string-interpolating a non-string value with no validation error).
+    expect(() =>
+      compile({ ...metaharness, bonusModuli: { '25': {} as unknown as string } }),
+    ).toThrow(/bonusModuli\["25"\] must be a non-empty string/);
   });
 
   it('is deterministic (same input → identical output)', () => {

@@ -69,6 +69,7 @@ export interface ValidationResult {
 
 const CRON_RE = /^(\S+\s+){4}\S+$/;
 const FIXED_MINUTE_RE = /^(?:[0-9]|[1-5][0-9])$/;
+const PLAIN_INT_RE = /^\d+$/;
 
 /** Validate a dream.config, returning structured errors (never throws). */
 export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
@@ -81,9 +82,12 @@ export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
   if (typeof config.cron !== 'string' || !CRON_RE.test(config.cron.trim())) {
     errors.push('cron must be a 5-field expression');
   } else {
-    const [minute] = config.cron.trim().split(/\s+/);
+    const [minute, hour] = config.cron.trim().split(/\s+/);
     if (!FIXED_MINUTE_RE.test(minute)) {
       errors.push('cron minute field must be a single value from 0 to 59; minimum interval is 1 hour');
+    }
+    if (PLAIN_INT_RE.test(hour) && Number(hour) > 23) {
+      errors.push(`cron hour field "${hour}" is a plain integer out of range 0-23`);
     }
   }
   if (!config.slots || config.slots.length === 0) {
@@ -95,8 +99,19 @@ export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
     });
   }
   if (config.bonusModuli) {
-    for (const k of Object.keys(config.bonusModuli)) {
-      if (!/^\d+$/.test(k)) errors.push(`bonusModuli key "${k}" must be an integer`);
+    for (const [k, surface] of Object.entries(config.bonusModuli)) {
+      if (!/^\d+$/.test(k)) {
+        errors.push(`bonusModuli key "${k}" must be an integer`);
+      } else if (Number(k) === 0) {
+        errors.push(
+          `bonusModuli key "0" is invalid: the compiled prompt presents it as a bash` +
+            ` "DAYINT % ${k} == 0" divisor, and "% 0" is a fatal bash arithmetic error` +
+            ` (division by 0), not a silent false`,
+        );
+      }
+      if (typeof surface !== 'string' || surface.trim() === '') {
+        errors.push(`bonusModuli["${k}"] must be a non-empty string, got ${JSON.stringify(surface)}`);
+      }
     }
   }
   return { ok: errors.length === 0, errors, warnings };
