@@ -133,6 +133,34 @@ describe('ledger', () => {
     const r = await run(['ledger', 'signals', '--path', 'L.md'], mockIO({ 'L.md': ledgerMd }));
     expect(JSON.parse(r.out)).toHaveProperty('zeroMergeStreak');
   });
+  it('signals without --merged reports merge status unknown, not a false zero-merge streak', async () => {
+    const r = await run(['ledger', 'signals', '--path', 'L.md'], mockIO({ 'L.md': ledgerMd }));
+    const s = JSON.parse(r.out);
+    expect(s.zeroMergeStreak).toBe(false);
+    expect(s.mergeStatusUnknown).toBe(true);
+  });
+  it('signals --merged supplies real ground truth, clearing the unknown and reflecting reality', async () => {
+    // ledgerMd's rows both carry PR #181 — supplying it as known-merged must
+    // clear both the unknown flag and the streak.
+    const merged = await run(['ledger', 'signals', '--path', 'L.md', '--merged', '#181'], mockIO({ 'L.md': ledgerMd }));
+    const sMerged = JSON.parse(merged.out);
+    expect(sMerged.mergeStatusUnknown).toBe(false);
+    expect(sMerged.zeroMergeStreak).toBe(false);
+
+    // A disjoint known-merged set confirms the streak instead of guessing it.
+    const notMerged = await run(['ledger', 'signals', '--path', 'L.md', '--merged', '#999'], mockIO({ 'L.md': ledgerMd }));
+    const sNotMerged = JSON.parse(notMerged.out);
+    expect(sNotMerged.mergeStatusUnknown).toBe(false);
+    expect(sNotMerged.zeroMergeStreak).toBe(true);
+  });
+  it('a bare --merged with no value is treated as omitted, not a crash', async () => {
+    // parseArgs yields flags.merged === true (boolean) when --merged is the
+    // last token or immediately followed by another flag.
+    const r = await run(['ledger', 'signals', '--path', 'L.md', '--merged'], mockIO({ 'L.md': ledgerMd }));
+    expect(r.code).toBe(0);
+    const s = JSON.parse(r.out);
+    expect(s.mergeStatusUnknown).toBe(true);
+  });
   it('append writes a row (bootstraps ledger if missing)', async () => {
     const io = mockIO();
     const r = await run(
@@ -291,10 +319,19 @@ describe('tui', () => {
     const frame = renderDashboard(emptyLedger(), { noColor: true });
     expect(frame).toContain('no dream nights yet');
   });
-  it('shows a zero-merge warning', () => {
+  it('shows a zero-merge warning only when merge ground truth confirms it', () => {
+    let md = emptyLedger();
+    for (let i = 0; i < 14; i++) md = appendRow(md, sampleRow({ pr: `#${i}`, verdict: 'INCONCLUSIVE' }));
+    const frame = renderDashboard(md, { noColor: true, mergedPrNumbers: new Set() });
+    expect(frame).toContain('zero merges');
+  });
+  it('shows merge status unknown, not a zero-merge warning, when no ground truth is supplied', () => {
+    // This is the dashboard's real default today — nothing wires gh-sourced
+    // merge truth in yet — and it must not render as a confirmed streak.
     let md = emptyLedger();
     for (let i = 0; i < 14; i++) md = appendRow(md, sampleRow({ pr: `#${i}`, verdict: 'INCONCLUSIVE' }));
     const frame = renderDashboard(md, { noColor: true });
-    expect(frame).toContain('zero merges');
+    expect(frame).not.toContain('zero merges');
+    expect(frame).toContain('merge status unknown');
   });
 });
