@@ -102,4 +102,14 @@ describe('automerge.yml protected-path guard: baseline (pre-fix) vs candidate', 
     expect(run(['README.md', 'packages/foo/sub/package.json'])).toBe(1);
     expect(run(['packages/cli/src/Gate.ts'])).toBe(1);
   });
+
+  it('manifest-name regex escaping does not misfire on a crafted path containing regex metacharacters', () => {
+    // CodeQL (CWE-116, "incomplete string escaping"): DEPENDENCY_MANIFEST_NAMES
+    // is escaped fully, not just for dots, so a path whose directory segment
+    // happens to contain other regex-special characters still only matches
+    // when the literal manifest name follows a `/` or the start of string —
+    // it must not match on `package.json`-shaped noise embedded elsewhere.
+    expect(isProtectedPath('packages/(package.json)/README.md')).toBe(false);
+    expect(isProtectedPath('packages/foo+bar/package.json')).toBe(true);
+  });
 });

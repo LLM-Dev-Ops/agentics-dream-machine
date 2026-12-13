@@ -29,8 +29,17 @@ const DEPENDENCY_MANIFEST_NAMES = [
   'bun.lockb',
 ];
 
+// Escapes every regex metacharacter (not just `.`) before building the
+// manifest-name alternation below. The names are a fixed, hardcoded list
+// today, but a partial escape (e.g. dots only) is exactly the "incomplete
+// string escaping" shape CodeQL flags (CWE-116) — fixed fully rather than
+// suppressed, so this stays correct if the list ever grows.
+function escapeRegExp(literal) {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 const DEPENDENCY_MANIFEST_RE = new RegExp(
-  `(^|/)(${DEPENDENCY_MANIFEST_NAMES.map((n) => n.replace(/\./g, '\\.')).join('|')})$`,
+  `(^|/)(${DEPENDENCY_MANIFEST_NAMES.map(escapeRegExp).join('|')})$`,
   'i',
 );
 
