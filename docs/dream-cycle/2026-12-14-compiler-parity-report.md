@@ -252,8 +252,17 @@ line).
 
 ## Gist
 
-This file. Published as a GitHub gist in Step 17 below (or `LOCAL` if `gh`
-publication fails).
+This file. Gist publication blocked by this session's outbound proxy:
+`gh gist create --public` → `HTTP 403: Gist writes are not permitted
+through this proxy.` This is a proxy policy restriction in this session's
+sandbox, not a `gh`-auth failure (`gh api repos/...` works fine for this
+repo otherwise, including creating this night's issue and PR below).
+`GIST_URL=LOCAL`. Durable copy: this file, committed at
+`docs/dream-cycle/2026-12-14-compiler-parity-report.md`.
+
+Issue: [#190](https://github.com/LLM-Dev-Ops/agentics-dream-machine/issues/190).
+PR: [#191](https://github.com/LLM-Dev-Ops/agentics-dream-machine/pull/191)
+(draft, human-review-only, supersedes #107/#127/#147/#163/#173/#183).
 
 ## Witness
 
