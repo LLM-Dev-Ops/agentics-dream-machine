@@ -69,6 +69,7 @@ export interface ValidationResult {
 
 const CRON_RE = /^(\S+\s+){4}\S+$/;
 const FIXED_MINUTE_RE = /^(?:[0-9]|[1-5][0-9])$/;
+const PLAIN_INT_RE = /^\d+$/;
 
 /** Validate a dream.config, returning structured errors (never throws). */
 export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
@@ -81,9 +82,12 @@ export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
   if (typeof config.cron !== 'string' || !CRON_RE.test(config.cron.trim())) {
     errors.push('cron must be a 5-field expression');
   } else {
-    const [minute] = config.cron.trim().split(/\s+/);
+    const [minute, hour] = config.cron.trim().split(/\s+/);
     if (!FIXED_MINUTE_RE.test(minute)) {
       errors.push('cron minute field must be a single value from 0 to 59; minimum interval is 1 hour');
+    }
+    if (PLAIN_INT_RE.test(hour) && Number(hour) > 23) {
+      errors.push(`cron hour field "${hour}" is a plain integer out of range 0-23`);
     }
   }
   if (!config.slots || config.slots.length === 0) {
@@ -95,11 +99,78 @@ export function validateConfig(config: Partial<DreamConfig>): ValidationResult {
     });
   }
   if (config.bonusModuli) {
-    for (const k of Object.keys(config.bonusModuli)) {
-      if (!/^\d+$/.test(k)) errors.push(`bonusModuli key "${k}" must be an integer`);
+    for (const [k, surface] of Object.entries(config.bonusModuli)) {
+      if (!/^\d+$/.test(k)) {
+        errors.push(`bonusModuli key "${k}" must be an integer`);
+      } else if (Number(k) === 0) {
+        errors.push(
+          `bonusModuli key "0" is invalid: the compiled prompt presents it as a bash` +
+            ` "DAYINT % ${k} == 0" divisor, and "% 0" is a fatal bash arithmetic error` +
+            ` (division by 0), not a silent false`,
+        );
+      }
+      if (typeof surface !== 'string' || surface.trim() === '') {
+        errors.push(`bonusModuli["${k}"] must be a non-empty string, got ${JSON.stringify(surface)}`);
+      }
+    }
+  }
+  if (config.autoMerge !== undefined && typeof config.autoMerge !== 'boolean') {
+    errors.push(`autoMerge must be a boolean, got ${typeof config.autoMerge}`);
+  }
+  if (config.labels !== undefined && !isStringArray(config.labels)) {
+    errors.push('labels must be an array of strings');
+  }
+  if (config.competitors !== undefined && !isStringArray(config.competitors)) {
+    errors.push('competitors must be an array of strings');
+  }
+  if (config.extraDisciplines !== undefined && !isStringArray(config.extraDisciplines)) {
+    errors.push('extraDisciplines must be an array of strings');
+  }
+  if (config.branchPrefix !== undefined && typeof config.branchPrefix !== 'string') {
+    errors.push(`branchPrefix must be a string, got ${typeof config.branchPrefix}`);
+  }
+  if (config.ledgerPath !== undefined && typeof config.ledgerPath !== 'string') {
+    errors.push(`ledgerPath must be a string, got ${typeof config.ledgerPath}`);
+  }
+  if (config.evaluatorEntrypoints !== undefined) {
+    if (
+      typeof config.evaluatorEntrypoints !== 'object' ||
+      config.evaluatorEntrypoints === null ||
+      Array.isArray(config.evaluatorEntrypoints)
+    ) {
+      errors.push('evaluatorEntrypoints must be an object');
+    } else {
+      for (const [k, v] of Object.entries(config.evaluatorEntrypoints)) {
+        if (v !== undefined && typeof v !== 'string') {
+          errors.push(`evaluatorEntrypoints.${k} must be a string, got ${typeof v}`);
+        }
+      }
+    }
+  }
+  if (config.adrConvention !== undefined) {
+    const c = config.adrConvention;
+    const isKnownString = c === '3-digit' || c === '4-digit';
+    const pad = (c as { pad?: unknown } | undefined)?.pad;
+    const dir = (c as { dir?: unknown } | undefined)?.dir;
+    const isPadObject =
+      typeof c === 'object' &&
+      c !== null &&
+      typeof pad === 'number' &&
+      Number.isFinite(pad) &&
+      pad > 0 &&
+      typeof dir === 'string' &&
+      dir.trim() !== '';
+    if (!isKnownString && !isPadObject) {
+      errors.push(
+        'adrConvention must be "3-digit", "4-digit", or { pad: a positive finite number, dir: a non-empty string }',
+      );
     }
   }
   return { ok: errors.length === 0, errors, warnings };
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === 'string');
 }
 
 /** Fill defaults over a partial config after validation passes. */
