@@ -45,7 +45,7 @@ export function compile(config: DreamConfig): string {
   sections.push(step16Witness());
   sections.push(step17to18Publish(c.labels));
   sections.push(step19Adr(adrDir(c.adrConvention), adrPad(c.adrConvention)));
-  sections.push(step20to25PublishFlow(c.branchPrefix, c.ledgerPath, c.autoMerge));
+  sections.push(step20to25PublishFlow(c.branchPrefix, c.ledgerPath, c.autoMerge, c.autoMergeLabel));
   sections.push(step26SelfReview());
   sections.push(stopConditions());
   sections.push(finalReport());
@@ -328,11 +328,17 @@ assume). Path: \`${adrDir}/${example}-dream-cycle-<surface>-<slug>.md\` using ${
 Follow the repo's own ADR shape; Status starts \`Proposed\`; add the INDEX row.`;
 }
 
-function step20to25PublishFlow(branchPrefix: string, ledgerPath: string, autoMerge: boolean): string {
+function step20to25PublishFlow(
+  branchPrefix: string,
+  ledgerPath: string,
+  autoMerge: boolean,
+  autoMergeLabel: string,
+): string {
   const mergePolicy = autoMerge
     ? `**Merge policy (guarded auto-merge ENABLED for this target).** Human review
 is still the default. Auto-merge may occur ONLY for a PR that (a) carries the
-explicit low-risk label configured for this repo, (b) is green on every required
+explicit \`${autoMergeLabel}\` label (apply it to the candidate PR when it
+qualifies — a human or the gate can also add it), (b) is green on every required
 check, and (c) touched no evaluation/gate/safety infrastructure. Any candidate
 that changed a benchmark, gate, threshold, or security boundary is human-review-
 only, full stop. The session itself still never runs the merge — a separate,
