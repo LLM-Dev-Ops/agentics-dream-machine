@@ -59,6 +59,14 @@ export interface DreamConfig {
   labels?: string[];
   /** If true, the guarded auto-merge policy is described in the PR step. */
   autoMerge?: boolean;
+  /**
+   * The literal GitHub label the repo's auto-merge CI gate checks for
+   * (see e.g. `.github/workflows/automerge.yml`). Only meaningful when
+   * `autoMerge` is true; the compiled prompt names this label explicitly so
+   * the nightly agent can actually apply it to a qualifying candidate.
+   * Default "automerge-safe".
+   */
+  autoMergeLabel?: string;
 }
 
 export interface ValidationResult {
@@ -120,6 +128,7 @@ export function withDefaults(config: DreamConfig): Required<Omit<DreamConfig, 'b
     branchPrefix: config.branchPrefix ?? 'dream/',
     labels: config.labels ?? ['dream-cycle', 'research'],
     autoMerge: config.autoMerge ?? false,
+    autoMergeLabel: config.autoMergeLabel ?? 'automerge-safe',
   };
 }
 

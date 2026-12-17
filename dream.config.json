@@ -72,5 +72,6 @@
     "dream-cycle",
     "research"
   ],
-  "autoMerge": true
+  "autoMerge": true,
+  "autoMergeLabel": "automerge-safe"
 }

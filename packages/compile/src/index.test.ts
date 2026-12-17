@@ -112,7 +112,25 @@ describe('compile', () => {
   it('describes GUARDED auto-merge only when enabled', () => {
     const p = compile({ ...metaharness, autoMerge: true });
     expect(p).toContain('guarded auto-merge ENABLED');
-    expect(p).toContain('explicit low-risk label');
+    expect(p).toContain('explicit `automerge-safe` label');
+    // Even with auto-merge, the session itself never merges.
+    expect(p).toContain('session itself still never runs the merge');
+  });
+
+  it('names the literal auto-merge label in the compiled prompt, defaulting to "automerge-safe"', () => {
+    // The CI gate (.github/workflows/automerge.yml) hardcodes a literal label
+    // check. A prompt that only says "the explicit low-risk label configured
+    // for this repo" without ever naming it leaves the agent with no way to
+    // satisfy that gate — this is the defect measured live against the repo
+    // tonight (0/84 open PRs ever carried the label).
+    const p = compile({ ...metaharness, autoMerge: true });
+    expect(p).toContain('automerge-safe');
+  });
+
+  it('honors a custom autoMergeLabel override', () => {
+    const p = compile({ ...metaharness, autoMerge: true, autoMergeLabel: 'ship-it' });
+    expect(p).toContain('ship-it');
+    expect(p).not.toContain('automerge-safe');
     // Even with auto-merge, the session itself never merges.
     expect(p).toContain('session itself still never runs the merge');
   });
