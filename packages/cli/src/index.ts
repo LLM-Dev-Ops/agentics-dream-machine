@@ -56,6 +56,9 @@ function makeSink() {
   };
 }
 
+/** Flags that are always boolean switches and must never consume the next argv token as a value. */
+const BOOLEAN_FLAGS = new Set(['no-color']);
+
 /** Minimal flag parser: --key val, --key=val, --bool, positionals. */
 export function parseArgs(argv: string[]): { _: string[]; flags: Record<string, string | boolean> } {
   const _: string[] = [];
@@ -64,15 +67,18 @@ export function parseArgs(argv: string[]): { _: string[]; flags: Record<string, 
     const a = argv[i];
     if (a.startsWith('--')) {
       const eq = a.indexOf('=');
-      if (eq !== -1) {
-        flags[a.slice(2, eq)] = a.slice(eq + 1);
+      const name = a.slice(2, eq === -1 ? undefined : eq);
+      if (BOOLEAN_FLAGS.has(name)) {
+        flags[name] = eq === -1 ? true : a.slice(eq + 1) !== 'false';
+      } else if (eq !== -1) {
+        flags[name] = a.slice(eq + 1);
       } else {
         const next = argv[i + 1];
         if (next && !next.startsWith('--')) {
-          flags[a.slice(2)] = next;
+          flags[name] = next;
           i++;
         } else {
-          flags[a.slice(2)] = true;
+          flags[name] = true;
         }
       }
     } else {
@@ -327,7 +333,8 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         } catch {
           md = emptyLedger();
         }
-        sink.log(renderDashboard(md, { noColor: flags['no-color'] === true, repo: flags.repo as string | undefined }));
+        const noColor = flags['no-color'] === true || !!io.env.NO_COLOR;
+        sink.log(renderDashboard(md, { noColor, repo: flags.repo as string | undefined }));
         return { code: 0, out: sink.out, err: sink.err };
       }
 

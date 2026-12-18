@@ -4,7 +4,10 @@ import { renderDashboard } from './tui.js';
 import { appendRow, emptyLedger, type LedgerRow } from '@dream-machine/ledger';
 import { stamp } from '@dream-machine/witness';
 
-function mockIO(files: Record<string, string> = {}): IO & { files: Record<string, string> } {
+function mockIO(
+  files: Record<string, string> = {},
+  env: Record<string, string | undefined> = {},
+): IO & { files: Record<string, string> } {
   const store = { ...files };
   return {
     files: store,
@@ -16,7 +19,7 @@ function mockIO(files: Record<string, string> = {}): IO & { files: Record<string
       store[p] = c;
     },
     now: () => '2026-08-13',
-    env: {},
+    env,
   };
 }
 
@@ -41,6 +44,20 @@ describe('parseArgs', () => {
     expect(flags.out).toBe('x.md');
     expect(flags.env).toBe('e1');
     expect(flags['no-color']).toBe(true);
+  });
+
+  // dream-cycle 2026-12-18 (developer-experience, consolidating PRs #39/#49/#55/#75/#117/#161/#181):
+  // --no-color is a known boolean flag and must never consume the next positional,
+  // and --no-color=false must be honored as false, not the truthy string "false".
+  it('--no-color never absorbs a following bare positional', () => {
+    const { _, flags } = parseArgs(['tui', '--no-color', 'ledger.md']);
+    expect(_).toEqual(['tui', 'ledger.md']);
+    expect(flags['no-color']).toBe(true);
+  });
+
+  it('--no-color=false is honored as boolean false', () => {
+    const { flags } = parseArgs(['tui', '--no-color=false']);
+    expect(flags['no-color']).toBe(false);
   });
 });
 
@@ -296,5 +313,26 @@ describe('tui', () => {
     for (let i = 0; i < 14; i++) md = appendRow(md, sampleRow({ pr: `#${i}`, verdict: 'INCONCLUSIVE' }));
     const frame = renderDashboard(md, { noColor: true });
     expect(frame).toContain('zero merges');
+  });
+
+  // dream-cycle 2026-12-18 (developer-experience, consolidating PRs #39/#75/#117/#181):
+  // verdictColor() hardcoded the raw ANSI palette instead of the noColor-aware one, so
+  // --no-color still emitted ANSI escapes for every row's verdict column.
+  it('noColor:true emits zero ANSI escape sequences, including in the verdict column', () => {
+    let md = emptyLedger();
+    md = appendRow(md, sampleRow({ verdict: 'ACCEPT' }));
+    md = appendRow(md, sampleRow({ verdict: 'REJECT' }));
+    md = appendRow(md, sampleRow({ verdict: 'INCONCLUSIVE' }));
+    const frame = renderDashboard(md, { noColor: true });
+    expect(frame).not.toMatch(/\x1b\[/);
+  });
+
+  // dream-cycle 2026-12-18 (developer-experience, consolidating PR #55/#181):
+  // NO_COLOR (https://no-color.org) was never read by the tui command at all.
+  it('tui command honors the NO_COLOR env var with no --no-color flag', async () => {
+    const md = appendRow(emptyLedger(), sampleRow({ verdict: 'ACCEPT' }));
+    const r = await run(['tui', '--path', 'L.md'], mockIO({ 'L.md': md }, { NO_COLOR: '1' }));
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/\x1b\[/);
   });
 });
