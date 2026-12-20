@@ -26,7 +26,7 @@ export const LEDGER_COLUMNS = [
 ] as const;
 
 export type Verdict = 'ACCEPT' | 'REJECT' | 'INCONCLUSIVE';
-export type Evaluated = 'yes' | 'no' | 'blocked';
+export type Evaluated = 'yes' | 'no' | 'blocked' | 'partial';
 
 export interface LedgerRow {
   date: string; // YYYY-MM-DD
@@ -146,7 +146,29 @@ export function appendRow(markdown: string, row: LedgerRow): string {
 }
 
 const VERDICTS: readonly string[] = ['ACCEPT', 'REJECT', 'INCONCLUSIVE'];
-const EVALS: readonly string[] = ['yes', 'no', 'blocked'];
+// 'partial' covers a pre-single-repo federation night whose one row summarized
+// several sub-findings with differing eval outcomes (e.g. rows 2-6 of this
+// repo's own ledger, inherited from before dream.config scoped to one repo) —
+// a real historical meaning, not a laundered invalid value.
+const EVALS: readonly string[] = ['yes', 'no', 'blocked', 'partial'];
+
+/**
+ * Split a ledger cell on `/` into trimmed, non-empty tokens. A federation
+ * night legitimately packs several sub-verdicts into one Verdict cell (e.g.
+ * `"ACCEPT / INCONCLUSIVE"`); this lets verify/stats treat each sub-verdict on
+ * its own merits instead of rejecting, or discarding, the whole cell.
+ */
+export function splitMultiValue(cell: string): string[] {
+  return cell
+    .split('/')
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0);
+}
+
+/** Every `#123`-shaped id in a cell (an Issue/PR cell may list more than one). */
+export function extractIds(cell: string): string[] {
+  return [...cell.matchAll(/#(\d+)/g)].map((m) => m[1]);
+}
 
 export interface VerifyResult {
   ok: boolean;
@@ -163,8 +185,11 @@ export function verifyLedger(markdown: string): VerifyResult {
     errors.push('ledger is missing the Date header row');
   }
   rows.forEach((r, i) => {
-    if (r.verdict && !VERDICTS.includes(r.verdict)) {
-      errors.push(`row ${i + 1}: verdict "${r.verdict}" not in ${VERDICTS.join('|')}`);
+    if (r.verdict) {
+      const bad = splitMultiValue(r.verdict).filter((t) => !VERDICTS.includes(t));
+      if (bad.length > 0) {
+        errors.push(`row ${i + 1}: verdict "${r.verdict}" not in ${VERDICTS.join('|')}`);
+      }
     }
     if (r.evaluated && !EVALS.includes(r.evaluated)) {
       errors.push(`row ${i + 1}: evaluated "${r.evaluated}" not in ${EVALS.join('|')}`);
@@ -181,8 +206,20 @@ export function verifyLedger(markdown: string): VerifyResult {
 // ---------------------------------------------------------------------------
 
 export interface LearningSignals {
-  /** No candidate PR merged in the last `window` nights → prefer tiny candidates. */
+  /**
+   * No candidate PR *known* merged in the last `window` nights → prefer tiny
+   * candidates. Only ever `true` when {@link SignalOptions.mergedPrNumbers}
+   * was actually supplied — absence of ground truth must report as
+   * {@link mergeStatusUnknown}, never collapse into this being `true`.
+   */
   zeroMergeStreak: boolean;
+  /**
+   * The window contains PR references but no merge ground truth was supplied
+   * (`mergedPrNumbers` omitted), so `zeroMergeStreak` could not be computed
+   * and was left `false` rather than asserted. Callers should surface this
+   * distinctly from "checked and found zero merges."
+   */
+  mergeStatusUnknown: boolean;
   /** A finding substring seen in >= 3 prior rows → duplicate direction, rotate. */
   duplicateDirections: string[];
   /** >= 3 consecutive gist self-scores < 5 → reduce to a single deep surface. */
@@ -202,21 +239,22 @@ export interface SignalOptions {
   mergedPrNumbers?: Set<string>;
 }
 
-function prNumber(pr: string): string | null {
-  const m = pr.match(/#?(\d+)/);
-  return m ? m[1] : null;
-}
-
 /** Compute the STEP 1.1 learning signals from parsed rows. */
 export function learningSignals(rows: LedgerRow[], opts: SignalOptions = {}): LearningSignals {
   const window = opts.window ?? 14;
   const recent = rows.slice(-window);
 
-  // Zero-merge streak: no PR in the window is known-merged.
+  // Zero-merge streak: no PR in the window is known-merged. If the caller
+  // didn't supply merge ground truth, we don't know — report that honestly
+  // instead of defaulting "unknown" to a false positive (see ADR-0003). A PR
+  // cell can list more than one id (e.g. "metaharness#22/#172/#222; rvm#52" on
+  // a federation night) — extractIds() pulls every id out instead of just the
+  // first.
   const merged = opts.mergedPrNumbers;
-  const prsInWindow = recent.map((r) => prNumber(r.pr)).filter((n): n is string => !!n);
+  const prsInWindow = recent.flatMap((r) => extractIds(r.pr));
+  const mergeStatusUnknown = prsInWindow.length > 0 && merged === undefined;
   const zeroMergeStreak =
-    prsInWindow.length > 0 && (!merged || prsInWindow.every((n) => !merged.has(n)));
+    prsInWindow.length > 0 && merged !== undefined && prsInWindow.every((n) => !merged.has(n));
 
   // Duplicate directions: normalized finding text repeated >= 3 times.
   const counts = new Map<string, number>();
@@ -239,6 +277,7 @@ export function learningSignals(rows: LedgerRow[], opts: SignalOptions = {}): Le
 
   return {
     zeroMergeStreak,
+    mergeStatusUnknown,
     duplicateDirections,
     lowScoreStreak,
     blockedEvalStreak,
@@ -246,11 +285,18 @@ export function learningSignals(rows: LedgerRow[], opts: SignalOptions = {}): Le
   };
 }
 
-/** Verdict distribution over a ledger — used by the TUI and dashboard. */
+/**
+ * Verdict distribution over a ledger — used by the TUI and dashboard. A
+ * federation night's compound cell (e.g. `"ACCEPT / INCONCLUSIVE"`) counts
+ * toward every sub-verdict it names, so bucket totals can exceed `rowCount`
+ * for a ledger containing such rows — that reflects real sub-findings, not
+ * double-counting a single outcome.
+ */
 export function verdictStats(rows: LedgerRow[]): Record<string, number> {
   const stats: Record<string, number> = { ACCEPT: 0, REJECT: 0, INCONCLUSIVE: 0, other: 0 };
   for (const r of rows) {
-    if (r.verdict in stats) stats[r.verdict] += 1;
+    const tokens = splitMultiValue(r.verdict).filter((t) => t in stats && t !== 'other');
+    if (tokens.length > 0) tokens.forEach((t) => (stats[t] += 1));
     else stats.other += 1;
   }
   return stats;
