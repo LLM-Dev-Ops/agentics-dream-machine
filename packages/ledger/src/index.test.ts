@@ -8,6 +8,8 @@ import {
   learningSignals,
   verdictStats,
   escapeCell,
+  splitMultiValue,
+  extractIds,
   LEDGER_COLUMNS,
   type LedgerRow,
 } from './index.js';
@@ -107,6 +109,46 @@ describe('verifyLedger', () => {
     expect(r.ok).toBe(false);
     expect(r.errors.join()).toMatch(/header/);
   });
+
+  it('accepts a federation night\'s compound verdict cell when every sub-verdict is valid', () => {
+    const l = appendRow(emptyLedger(), row({ verdict: 'ACCEPT / INCONCLUSIVE', evaluated: 'partial' }));
+    const r = verifyLedger(l);
+    expect(r.ok).toBe(true);
+  });
+
+  it('still rejects a compound verdict cell containing one invalid sub-verdict', () => {
+    const l = appendRow(emptyLedger(), row({ verdict: 'ACCEPT / MAYBE' }));
+    const r = verifyLedger(l);
+    expect(r.ok).toBe(false);
+    expect(r.errors.join()).toMatch(/verdict/);
+  });
+
+  it('reproduces 0 errors against this repo\'s real historical rows 2-6 (regression)', () => {
+    // Exact cell values from docs/dream-cycle/LEDGER.md as of 2026-09-08 — the
+    // 9 pre-existing errors this fix retires without touching the ledger file.
+    let l = emptyLedger();
+    l = appendRow(l, row({ verdict: 'ACCEPT / INCONCLUSIVE', evaluated: 'partial' }));
+    l = appendRow(l, row({ verdict: 'INCONCLUSIVE', evaluated: 'partial' }));
+    l = appendRow(l, row({ verdict: 'ACCEPT / INCONCLUSIVE', evaluated: 'partial' }));
+    l = appendRow(l, row({ verdict: 'ACCEPT / REJECT / INCONCLUSIVE', evaluated: 'partial' }));
+    l = appendRow(l, row({ verdict: 'ACCEPT / REJECT', evaluated: 'partial' }));
+    expect(verifyLedger(l).errors).toEqual([]);
+  });
+});
+
+describe('splitMultiValue / extractIds', () => {
+  it('splits a slash-delimited cell into trimmed tokens', () => {
+    expect(splitMultiValue('ACCEPT / REJECT / INCONCLUSIVE')).toEqual(['ACCEPT', 'REJECT', 'INCONCLUSIVE']);
+    expect(splitMultiValue('ACCEPT')).toEqual(['ACCEPT']);
+  });
+
+  it('extracts every #id out of a multi-PR cell', () => {
+    expect(extractIds('reuse open-claude-code#17, metaharness#22/#172/#222; rvm#52')).toEqual([
+      '17', '22', '172', '222', '52',
+    ]);
+    expect(extractIds('#24')).toEqual(['24']);
+    expect(extractIds('NONE')).toEqual([]);
+  });
 });
 
 describe('learning signals', () => {
@@ -167,6 +209,15 @@ describe('learning signals', () => {
     const { rows } = parseLedger(l);
     expect(learningSignals(rows).blockedEvalStreak).toBe(true);
   });
+
+  it('clears the zero-merge streak from a merge buried in a multi-id PR cell', () => {
+    let l = emptyLedger();
+    for (let i = 0; i < 13; i++) l = appendRow(l, row({ pr: `#${100 + i}` }));
+    l = appendRow(l, row({ pr: 'reuse open-claude-code#17, metaharness#22/#172/#222; rvm#52' }));
+    const { rows } = parseLedger(l);
+    // Only the buried id merged — a single-match prNumber() would have missed it.
+    expect(learningSignals(rows, { mergedPrNumbers: new Set(['172']) }).zeroMergeStreak).toBe(false);
+  });
 });
 
 describe('verdictStats', () => {
@@ -178,5 +229,30 @@ describe('verdictStats', () => {
     l = appendRow(l, row({ verdict: 'INCONCLUSIVE' }));
     const s = verdictStats(parseLedger(l).rows);
     expect(s).toEqual({ ACCEPT: 1, REJECT: 1, INCONCLUSIVE: 2, other: 0 });
+  });
+
+  it('counts every sub-verdict of a compound cell, not just the first', () => {
+    const l = appendRow(emptyLedger(), row({ verdict: 'ACCEPT / REJECT / INCONCLUSIVE' }));
+    const s = verdictStats(parseLedger(l).rows);
+    expect(s).toEqual({ ACCEPT: 1, REJECT: 1, INCONCLUSIVE: 1, other: 0 });
+  });
+
+  it('still buckets an unrecognized verdict as other', () => {
+    const l = appendRow(emptyLedger(), row({ verdict: 'MAYBE' }));
+    const s = verdictStats(parseLedger(l).rows);
+    expect(s.other).toBe(1);
+  });
+
+  it('matches the real ledger: rows 2-6 stop falling into "other"', () => {
+    let l = emptyLedger();
+    l = appendRow(l, row({ verdict: 'ACCEPT' })); // row 1 (2026-08-13)
+    l = appendRow(l, row({ verdict: 'ACCEPT / INCONCLUSIVE' })); // row 2
+    l = appendRow(l, row({ verdict: 'INCONCLUSIVE' })); // row 3
+    l = appendRow(l, row({ verdict: 'ACCEPT / INCONCLUSIVE' })); // row 4
+    l = appendRow(l, row({ verdict: 'ACCEPT / REJECT / INCONCLUSIVE' })); // row 5
+    l = appendRow(l, row({ verdict: 'ACCEPT / REJECT' })); // row 6
+    l = appendRow(l, row({ verdict: 'ACCEPT' })); // row 7 (2026-09-08)
+    const s = verdictStats(parseLedger(l).rows);
+    expect(s.other).toBe(0);
   });
 });
