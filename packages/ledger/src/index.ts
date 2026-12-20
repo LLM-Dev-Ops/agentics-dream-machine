@@ -181,8 +181,20 @@ export function verifyLedger(markdown: string): VerifyResult {
 // ---------------------------------------------------------------------------
 
 export interface LearningSignals {
-  /** No candidate PR merged in the last `window` nights → prefer tiny candidates. */
+  /**
+   * No candidate PR *known* merged in the last `window` nights → prefer tiny
+   * candidates. Only ever `true` when {@link SignalOptions.mergedPrNumbers}
+   * was actually supplied — absence of ground truth must report as
+   * {@link mergeStatusUnknown}, never collapse into this being `true`.
+   */
   zeroMergeStreak: boolean;
+  /**
+   * The window contains PR references but no merge ground truth was supplied
+   * (`mergedPrNumbers` omitted), so `zeroMergeStreak` could not be computed
+   * and was left `false` rather than asserted. Callers should surface this
+   * distinctly from "checked and found zero merges."
+   */
+  mergeStatusUnknown: boolean;
   /** A finding substring seen in >= 3 prior rows → duplicate direction, rotate. */
   duplicateDirections: string[];
   /** >= 3 consecutive gist self-scores < 5 → reduce to a single deep surface. */
@@ -212,11 +224,14 @@ export function learningSignals(rows: LedgerRow[], opts: SignalOptions = {}): Le
   const window = opts.window ?? 14;
   const recent = rows.slice(-window);
 
-  // Zero-merge streak: no PR in the window is known-merged.
+  // Zero-merge streak: no PR in the window is known-merged. If the caller
+  // didn't supply merge ground truth, we don't know — report that honestly
+  // instead of defaulting "unknown" to a false positive (see ADR-0003).
   const merged = opts.mergedPrNumbers;
   const prsInWindow = recent.map((r) => prNumber(r.pr)).filter((n): n is string => !!n);
+  const mergeStatusUnknown = prsInWindow.length > 0 && merged === undefined;
   const zeroMergeStreak =
-    prsInWindow.length > 0 && (!merged || prsInWindow.every((n) => !merged.has(n)));
+    prsInWindow.length > 0 && merged !== undefined && prsInWindow.every((n) => !merged.has(n));
 
   // Duplicate directions: normalized finding text repeated >= 3 times.
   const counts = new Map<string, number>();
@@ -239,6 +254,7 @@ export function learningSignals(rows: LedgerRow[], opts: SignalOptions = {}): Le
 
   return {
     zeroMergeStreak,
+    mergeStatusUnknown,
     duplicateDirections,
     lowScoreStreak,
     blockedEvalStreak,

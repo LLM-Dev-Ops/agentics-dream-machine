@@ -38,6 +38,8 @@ export interface DashboardOptions {
   limit?: number;
   /** Repo name for the header. */
   repo?: string;
+  /** Known-merged PR numbers, if the caller has real ground truth (e.g. from `gh`). */
+  mergedPrNumbers?: Set<string>;
 }
 
 /** Render the dashboard framebuffer from a ledger markdown string. */
@@ -45,7 +47,7 @@ export function renderDashboard(ledgerMd: string, opts: DashboardOptions = {}): 
   const c = opts.noColor ? new Proxy({}, { get: () => '' }) as typeof C : C;
   const { rows } = parseLedger(ledgerMd);
   const stats = verdictStats(rows);
-  const signals = learningSignals(rows);
+  const signals = learningSignals(rows, { mergedPrNumbers: opts.mergedPrNumbers });
   const limit = opts.limit ?? 10;
   const recent = rows.slice(-limit).reverse();
   const total = rows.length;
@@ -85,6 +87,7 @@ export function renderDashboard(ledgerMd: string, opts: DashboardOptions = {}): 
   lines.push(`${c.violet}├${bar}┤${c.reset}`);
   const sig: string[] = [];
   if (signals.zeroMergeStreak) sig.push(`${c.yellow}⚠ zero merges in ${signals.nightsConsidered} nights${c.reset}`);
+  else if (signals.mergeStatusUnknown) sig.push(`${c.dim}· merge status unknown (no --merged ground truth)${c.reset}`);
   if (signals.blockedEvalStreak) sig.push(`${c.yellow}⚠ eval blocked streak${c.reset}`);
   if (signals.lowScoreStreak) sig.push(`${c.yellow}⚠ low-score streak${c.reset}`);
   if (signals.duplicateDirections.length) sig.push(`${c.yellow}⚠ ${signals.duplicateDirections.length} duplicate direction(s)${c.reset}`);

@@ -124,6 +124,26 @@ describe('learning signals', () => {
     const { rows } = parseLedger(l);
     const s = learningSignals(rows, { mergedPrNumbers: new Set(['105']) });
     expect(s.zeroMergeStreak).toBe(false);
+    expect(s.mergeStatusUnknown).toBe(false);
+  });
+
+  it('reports merge status unknown instead of a false zero-merge streak when ground truth is omitted', () => {
+    // This is the real-world default: neither production call site
+    // (`ledger signals` CLI, the TUI) supplies mergedPrNumbers today. Absence
+    // of ground truth must never be reported as a confirmed zero-merge night.
+    let l = emptyLedger();
+    for (let i = 0; i < 14; i++) l = appendRow(l, row({ pr: `#${100 + i}` }));
+    const { rows } = parseLedger(l);
+    const s = learningSignals(rows);
+    expect(s.zeroMergeStreak).toBe(false);
+    expect(s.mergeStatusUnknown).toBe(true);
+  });
+
+  it('merge status is not unknown when the window has no PR references at all', () => {
+    const { rows } = parseLedger(appendRow(emptyLedger(), row({ pr: 'NONE' })));
+    const s = learningSignals(rows);
+    expect(s.mergeStatusUnknown).toBe(false);
+    expect(s.zeroMergeStreak).toBe(false);
   });
 
   it('detects duplicate directions repeated >= 3 times', () => {

@@ -56,6 +56,22 @@ function makeSink() {
   };
 }
 
+/**
+ * Parse a `--merged "#105,108"` flag value into a PR-number set, or undefined
+ * if absent. A bare `--merged` with no value parses as the boolean `true`
+ * (see {@link parseArgs}), which carries no PR numbers — treat it the same as
+ * omitted rather than crashing on `raw.split`.
+ */
+function parseMergedFlag(raw: string | boolean | undefined): Set<string> | undefined {
+  if (!raw || typeof raw !== 'string') return undefined;
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim().replace(/^#/, ''))
+      .filter(Boolean),
+  );
+}
+
 /** Minimal flag parser: --key val, --key=val, --bool, positionals. */
 export function parseArgs(argv: string[]): { _: string[]; flags: Record<string, string | boolean> } {
   const _: string[] = [];
@@ -91,7 +107,10 @@ Commands:
   compile [config] [--out FILE]                        Compile config → routine prompt
   schedule [config] [--out FILE] [--env ID]            Emit the /schedule routine body
   ledger verify   [--path LEDGER.md]                   Structurally verify a ledger
-  ledger signals  [--path LEDGER.md]                   Print STEP 1.1 learning signals
+  ledger signals  [--path LEDGER.md] [--merged #1,#2]   Print STEP 1.1 learning signals
+                                                         (--merged = known-merged PR numbers,
+                                                         e.g. from \`gh\`; omit → merge status
+                                                         reports as unknown, never a false streak)
   ledger stats    [--path LEDGER.md]                   Verdict distribution
   ledger append   --path L --date .. --deep .. ...     Append one row
   witness stamp   <report-file> <commit>               Compute the witness triple
@@ -198,7 +217,8 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         }
         if (sub === 'signals') {
           const { rows } = parseLedger(md);
-          sink.log(JSON.stringify(learningSignals(rows), null, 2));
+          const mergedPrNumbers = parseMergedFlag(flags.merged);
+          sink.log(JSON.stringify(learningSignals(rows, { mergedPrNumbers }), null, 2));
           return { code: 0, out: sink.out, err: sink.err };
         }
         if (sub === 'stats') {
@@ -327,7 +347,13 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         } catch {
           md = emptyLedger();
         }
-        sink.log(renderDashboard(md, { noColor: flags['no-color'] === true, repo: flags.repo as string | undefined }));
+        sink.log(
+          renderDashboard(md, {
+            noColor: flags['no-color'] === true,
+            repo: flags.repo as string | undefined,
+            mergedPrNumbers: parseMergedFlag(flags.merged),
+          }),
+        );
         return { code: 0, out: sink.out, err: sink.err };
       }
 
