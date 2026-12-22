@@ -5,3 +5,9 @@ coverage/
 .DS_Store
 .env
 .dream/
+
+# Evaluator-entrypoint side effects (dream.config.json evaluatorEntrypoints.darwin:
+# `npx @metaharness/darwin evolve . --sandbox real` writes a non-gitignored
+# run-state tree into process.cwd() when invoked from the repo root).
+--sandbox/
+.metaharness/
