@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classifyEntrypointResult, classifyConfiguredEntrypoints } from './entrypoint.js';
+import { classifyEntrypointResult, classifyConfiguredEntrypoints, checkEntrypointPinned } from './entrypoint.js';
 
 describe('classifyEntrypointResult', () => {
   it('flags a nonzero exit as blocked (reproduces npx @metaharness/flywheel: no bin field)', () => {
@@ -70,5 +70,58 @@ describe('classifyConfiguredEntrypoints', () => {
     const exec = async () => ({ code: 0, stdout: '', stderr: '' });
     const results = await classifyConfiguredEntrypoints({ redblue: 'npx @metaharness/redblue' }, exec);
     expect(results[0].verdict).toBe('suspicious-silent');
+  });
+});
+
+describe('checkEntrypointPinned', () => {
+  it('flags an unpinned scoped npx package (reproduces this repo\'s own darwin entrypoint pre-fix)', () => {
+    const r = checkEntrypointPinned('npx @metaharness/darwin evolve --sandbox real');
+    expect(r.pinned).toBe(false);
+    expect(r.reason).toContain('@metaharness/darwin');
+    expect(r.reason).toContain('no exact semver @version pin');
+  });
+
+  it('treats an exact-version-pinned scoped npx package as pinned', () => {
+    const r = checkEntrypointPinned('npx @metaharness/darwin@0.16.1 evolve --sandbox real');
+    expect(r.pinned).toBe(true);
+  });
+
+  it('flags an unpinned unscoped npx package', () => {
+    const r = checkEntrypointPinned('npx tsx script.ts');
+    expect(r.pinned).toBe(false);
+  });
+
+  it('treats an exact-version-pinned unscoped npx package as pinned', () => {
+    const r = checkEntrypointPinned('npx tsx@4.19.0 script.ts');
+    expect(r.pinned).toBe(true);
+  });
+
+  it('treats a non-npx command as trivially pinned (nothing to resolve from a registry)', () => {
+    const r = checkEntrypointPinned('npm test');
+    expect(r.pinned).toBe(true);
+  });
+
+  it('skips leading npx flags when locating the package token', () => {
+    const r = checkEntrypointPinned('npx --yes @metaharness/darwin evolve');
+    expect(r.pinned).toBe(false);
+    expect(r.reason).toContain('@metaharness/darwin');
+  });
+
+  it('regression: a floating dist-tag (@latest) is NOT pinned, scoped or unscoped', () => {
+    // An independent critic reviewing this candidate found an earlier draft reported
+    // pinned:true here — the exact bypass this check exists to catch, since "@latest"
+    // still resolves to whatever is currently published, same as no tag at all.
+    expect(checkEntrypointPinned('npx @metaharness/darwin@latest evolve').pinned).toBe(false);
+    expect(checkEntrypointPinned('npx tsx@latest script.ts').pinned).toBe(false);
+  });
+
+  it('regression: other floating dist-tags (@next, @canary, @beta) are NOT pinned', () => {
+    expect(checkEntrypointPinned('npx @metaharness/darwin@next evolve').pinned).toBe(false);
+    expect(checkEntrypointPinned('npx tsx@canary script.ts').pinned).toBe(false);
+    expect(checkEntrypointPinned('npx tsx@beta script.ts').pinned).toBe(false);
+  });
+
+  it('treats a pre-release semver (e.g. 1.2.3-rc.1) as pinned', () => {
+    expect(checkEntrypointPinned('npx tsx@1.2.3-rc.1 script.ts').pinned).toBe(true);
   });
 });
