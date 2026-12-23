@@ -57,6 +57,63 @@ export interface ConfiguredEntrypointResult extends EntrypointCheck {
 }
 
 /**
+ * Supply-chain pin check for an entrypoint command.
+ *
+ * Reproduced 2026-12-23 (security-adversarial night, SCAN=supply-chain): this
+ * repo's own `dream.config.json#evaluatorEntrypoints.darwin` has read
+ * `npx @metaharness/darwin evolve --sandbox real` — no `@version` — since
+ * 2026-08-13 (flagged as a risk in that night's report, never remediated).
+ * `@metaharness/darwin` is a real, actively-published package (0.10.2 then,
+ * 0.16.1 now) — an unpinned `npx` invocation resolves to whatever its
+ * "latest" dist-tag happens to be at the moment this autonomous session
+ * executes it, every single night, with no record of what code that was.
+ * This is the control plane's own bounded-Darwin evaluator: a compromised or
+ * swapped "latest" publish would be trusted and run sight-unseen.
+ */
+export interface SupplyChainCheck {
+  pinned: boolean;
+  reason?: string;
+}
+
+/**
+ * Pure static check: does an `npx`-invoked package in `cmd` pin an exact
+ * semver version? Non-`npx` commands (e.g. `npm test`) are trivially pinned
+ * — there is no floating registry resolution to distrust. Deliberately
+ * conservative: a package that would in fact resolve from this repo's own
+ * `node_modules` (already pinned via `package.json`/lockfile) is still
+ * flagged, since this check has no visibility into that and a false warning
+ * is the safe direction for a nightly, unattended control-plane entrypoint.
+ *
+ * An independent critic (2026-12-23) found an earlier draft of this function
+ * reported `pinned: true` for `npx <pkg>@latest` and other floating
+ * dist-tags (`@next`, `@canary`, `@beta`, …) — exactly the bypass this
+ * check exists to catch, since `@latest` still resolves at run time. The
+ * version suffix must look like a semver, not merely contain `@`.
+ */
+const SEMVER_RE = /^\d+(?:\.\d+){0,2}(?:[-+][\w.]+)?$/;
+
+export function checkEntrypointPinned(cmd: string): SupplyChainCheck {
+  const m = /\bnpx\b\s+(.*)/.exec(cmd);
+  if (!m) return { pinned: true };
+  const pkg = m[1].trim().split(/\s+/).find((tok) => !tok.startsWith('-'));
+  if (!pkg) return { pinned: true };
+  // Scoped packages (@scope/name) start with '@'; that leading '@' is not a
+  // version separator, so only a LATER '@' (scoped) or ANY '@' (unscoped)
+  // introduces a version/tag suffix.
+  const lastAt = pkg.lastIndexOf('@');
+  const hasVersionSep = pkg.startsWith('@') ? lastAt > 0 : lastAt >= 0;
+  const suffix = hasVersionSep ? pkg.slice(lastAt + 1) : '';
+  if (hasVersionSep && SEMVER_RE.test(suffix)) return { pinned: true };
+  return {
+    pinned: false,
+    reason:
+      `npx package "${pkg}" has no exact semver @version pin — an unattended run resolves to ` +
+      'whatever a floating tag (default "latest", or an explicit "@latest"/"@next"/etc.) is ' +
+      'published at execution time, trusting a tag this engine does not control',
+  };
+}
+
+/**
  * Run every configured evaluatorEntrypoints command (e.g. from dream.config.json)
  * through {@link classifyEntrypointResult}. This is the wiring ADR-0002 §3 named
  * and explicitly deferred: "does not yet auto-wire evaluatorEntrypoints through

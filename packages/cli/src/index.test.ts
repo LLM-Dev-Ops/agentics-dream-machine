@@ -220,6 +220,21 @@ describe('verify-entrypoint', () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain('no exec()');
   });
+
+  it('warns on an unpinned npx entrypoint without changing the liveness exit code', async () => {
+    const io = mockIOWithExec(async () => ({ code: 0, stdout: 'ok', stderr: '' }));
+    const r = await run(['verify-entrypoint', 'darwin', '--cmd', 'npx @metaharness/darwin evolve'], io);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('darwin: live');
+    expect(r.out).toContain('supply-chain');
+    expect(r.out).toContain('no exact semver @version pin');
+  });
+
+  it('does not warn when the entrypoint command is version-pinned', async () => {
+    const io = mockIOWithExec(async () => ({ code: 0, stdout: 'ok', stderr: '' }));
+    const r = await run(['verify-entrypoint', 'darwin', '--cmd', 'npx @metaharness/darwin@0.16.1 evolve'], io);
+    expect(r.out).not.toContain('supply-chain');
+  });
 });
 
 describe('verify-entrypoints', () => {
@@ -275,6 +290,14 @@ describe('verify-entrypoints', () => {
     const r = await run(['verify-entrypoints'], mockIO({ 'dream.config.json': cfgJson }));
     expect(r.code).toBe(1);
     expect(r.err).toContain('no exec()');
+  });
+
+  it('warns on the unpinned darwin entrypoint without changing the worst-verdict exit code', async () => {
+    const io = mockIOWithExec(async () => ({ code: 0, stdout: 'ok', stderr: '' }), { 'dream.config.json': cfgJson });
+    const r = await run(['verify-entrypoints'], io);
+    expect(r.code).toBe(0); // unchanged: both entrypoints classify live; the pin warning is additive
+    expect(r.out).toContain('darwin: ⚠ supply-chain');
+    expect(r.out).not.toContain('bench: ⚠ supply-chain'); // npm test has no npx to pin
   });
 });
 
