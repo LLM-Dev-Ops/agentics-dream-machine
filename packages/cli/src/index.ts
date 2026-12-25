@@ -91,7 +91,8 @@ Commands:
   compile [config] [--out FILE]                        Compile config → routine prompt
   schedule [config] [--out FILE] [--env ID]            Emit the /schedule routine body
   ledger verify   [--path LEDGER.md]                   Structurally verify a ledger
-  ledger signals  [--path LEDGER.md]                   Print STEP 1.1 learning signals
+  ledger signals  [--path L] [--open-prs N --merged-prs N [--backlog-threshold N]]
+                                                        Print STEP 1.1 learning signals
   ledger stats    [--path LEDGER.md]                   Verdict distribution
   ledger append   --path L --date .. --deep .. ...     Append one row
   witness stamp   <report-file> <commit>               Compute the witness triple
@@ -198,7 +199,13 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         }
         if (sub === 'signals') {
           const { rows } = parseLedger(md);
-          sink.log(JSON.stringify(learningSignals(rows), null, 2));
+          const openPrCount = flags['open-prs'] !== undefined ? Number(flags['open-prs']) : undefined;
+          const mergedPrCount = flags['merged-prs'] !== undefined ? Number(flags['merged-prs']) : undefined;
+          const backlogThreshold =
+            flags['backlog-threshold'] !== undefined ? Number(flags['backlog-threshold']) : undefined;
+          sink.log(
+            JSON.stringify(learningSignals(rows, { openPrCount, mergedPrCount, backlogThreshold }), null, 2),
+          );
           return { code: 0, out: sink.out, err: sink.err };
         }
         if (sub === 'stats') {

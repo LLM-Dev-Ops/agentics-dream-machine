@@ -132,6 +132,14 @@ describe('ledger', () => {
   it('signals', async () => {
     const r = await run(['ledger', 'signals', '--path', 'L.md'], mockIO({ 'L.md': ledgerMd }));
     expect(JSON.parse(r.out)).toHaveProperty('zeroMergeStreak');
+    expect(JSON.parse(r.out).backlogSaturated).toBeUndefined();
+  });
+  it('signals --open-prs/--merged-prs flags backlog saturation', async () => {
+    const r = await run(
+      ['ledger', 'signals', '--path', 'L.md', '--open-prs', '94', '--merged-prs', '2'],
+      mockIO({ 'L.md': ledgerMd }),
+    );
+    expect(JSON.parse(r.out).backlogSaturated).toBe(true);
   });
   it('append writes a row (bootstraps ledger if missing)', async () => {
     const io = mockIO();
