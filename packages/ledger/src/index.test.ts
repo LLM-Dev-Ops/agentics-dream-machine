@@ -147,6 +147,26 @@ describe('learning signals', () => {
     const { rows } = parseLedger(l);
     expect(learningSignals(rows).blockedEvalStreak).toBe(true);
   });
+
+  it('leaves backlogSaturated undefined when live PR counts are not supplied', () => {
+    const { rows } = parseLedger(appendRow(emptyLedger(), row()));
+    expect(learningSignals(rows).backlogSaturated).toBeUndefined();
+  });
+
+  it('flags backlogSaturated once open-minus-merged reaches the threshold', () => {
+    const { rows } = parseLedger(appendRow(emptyLedger(), row()));
+    // This repo's own 2026-12-25 numbers: 94 open, 2 ever merged.
+    expect(learningSignals(rows, { openPrCount: 94, mergedPrCount: 2 }).backlogSaturated).toBe(true);
+    expect(learningSignals(rows, { openPrCount: 10, mergedPrCount: 8 }).backlogSaturated).toBe(false);
+  });
+
+  it('respects a custom backlogThreshold', () => {
+    const { rows } = parseLedger(appendRow(emptyLedger(), row()));
+    const s = learningSignals(rows, { openPrCount: 12, mergedPrCount: 2, backlogThreshold: 5 });
+    expect(s.backlogSaturated).toBe(true);
+    const s2 = learningSignals(rows, { openPrCount: 12, mergedPrCount: 2, backlogThreshold: 50 });
+    expect(s2.backlogSaturated).toBe(false);
+  });
 });
 
 describe('verdictStats', () => {

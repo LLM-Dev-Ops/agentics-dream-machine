@@ -189,6 +189,12 @@ export interface LearningSignals {
   lowScoreStreak: boolean;
   /** Long run of evaluated=blocked → bias to no-model-call candidates. */
   blockedEvalStreak: boolean;
+  /**
+   * Open-minus-merged PR count has reached `backlogThreshold` → new candidate
+   * PRs add backlog, not evidence. `undefined` when counts weren't supplied
+   * (e.g. offline night, no `gh` access) rather than a false `false`.
+   */
+  backlogSaturated: boolean | undefined;
   /** Count of nights considered. */
   nightsConsidered: number;
 }
@@ -200,6 +206,12 @@ export interface SignalOptions {
   recentScores?: number[];
   /** Which PR numbers actually merged (so we can detect the zero-merge streak). */
   mergedPrNumbers?: Set<string>;
+  /** Live count of currently-open PRs against the repo (e.g. from `gh`). */
+  openPrCount?: number;
+  /** Live count of ever-merged PRs against the repo (e.g. from `gh`). */
+  mergedPrCount?: number;
+  /** open - merged at or above this triggers `backlogSaturated`. Default 20. */
+  backlogThreshold?: number;
 }
 
 function prNumber(pr: string): string | null {
@@ -237,11 +249,21 @@ export function learningSignals(rows: LedgerRow[], opts: SignalOptions = {}): Le
   const blockedEvalStreak =
     recent.length >= 3 && lastThreeEvals.length === 3 && lastThreeEvals.every((e) => e === 'blocked');
 
+  // Backlog saturation: open PRs are piling up faster than anything merges.
+  // Only computed when both live counts are supplied — absence (gh unavailable)
+  // stays `undefined`, never a false "healthy".
+  const backlogThreshold = opts.backlogThreshold ?? 20;
+  const backlogSaturated =
+    opts.openPrCount === undefined || opts.mergedPrCount === undefined
+      ? undefined
+      : opts.openPrCount - opts.mergedPrCount >= backlogThreshold;
+
   return {
     zeroMergeStreak,
     duplicateDirections,
     lowScoreStreak,
     blockedEvalStreak,
+    backlogSaturated,
     nightsConsidered: recent.length,
   };
 }
