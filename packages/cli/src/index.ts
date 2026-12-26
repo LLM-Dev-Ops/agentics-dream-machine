@@ -82,6 +82,22 @@ export function parseArgs(argv: string[]): { _: string[]; flags: Record<string, 
   return { _, flags };
 }
 
+/**
+ * Parse `--merged "#8,12 19"` into the PR-number set `learningSignals` expects.
+ * Commas and/or whitespace separate entries; a leading `#` is optional.
+ * Returns `undefined` when the flag is absent, so omitting `--merged` leaves
+ * `learningSignals`'s existing no-lookup behavior (STEP 1.1's zero-merge-streak
+ * signal) exactly as it was before this flag existed.
+ */
+export function parseMergedFlag(raw: string | undefined): Set<string> | undefined {
+  if (!raw) return undefined;
+  const numbers = raw
+    .split(/[\s,]+/)
+    .map((s) => s.replace(/^#/, '').trim())
+    .filter(Boolean);
+  return new Set(numbers);
+}
+
 const HELP = `☾ dream-machine — nightly, evidence-gated repository evolution
 
 Usage: dream-machine <command> [options]
@@ -91,7 +107,7 @@ Commands:
   compile [config] [--out FILE]                        Compile config → routine prompt
   schedule [config] [--out FILE] [--env ID]            Emit the /schedule routine body
   ledger verify   [--path LEDGER.md]                   Structurally verify a ledger
-  ledger signals  [--path LEDGER.md]                   Print STEP 1.1 learning signals
+  ledger signals  [--path LEDGER.md] [--merged "#8,12"] Print STEP 1.1 learning signals
   ledger stats    [--path LEDGER.md]                   Verdict distribution
   ledger append   --path L --date .. --deep .. ...     Append one row
   witness stamp   <report-file> <commit>               Compute the witness triple
@@ -198,7 +214,8 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         }
         if (sub === 'signals') {
           const { rows } = parseLedger(md);
-          sink.log(JSON.stringify(learningSignals(rows), null, 2));
+          const mergedPrNumbers = parseMergedFlag(flags.merged as string | undefined);
+          sink.log(JSON.stringify(learningSignals(rows, { mergedPrNumbers }), null, 2));
           return { code: 0, out: sink.out, err: sink.err };
         }
         if (sub === 'stats') {
