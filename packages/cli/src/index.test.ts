@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { run, parseArgs, VERSION, type IO } from './index.js';
+import { run, parseArgs, parseMergedFlag, VERSION, type IO } from './index.js';
 import { renderDashboard } from './tui.js';
 import { appendRow, emptyLedger, type LedgerRow } from '@dream-machine/ledger';
 import { stamp } from '@dream-machine/witness';
@@ -41,6 +41,15 @@ describe('parseArgs', () => {
     expect(flags.out).toBe('x.md');
     expect(flags.env).toBe('e1');
     expect(flags['no-color']).toBe(true);
+  });
+});
+
+describe('parseMergedFlag', () => {
+  it('returns undefined when the flag is absent', () => {
+    expect(parseMergedFlag(undefined)).toBeUndefined();
+  });
+  it('splits on commas and/or whitespace, stripping a leading #', () => {
+    expect(parseMergedFlag('#8, 12 19,#3')).toEqual(new Set(['8', '12', '19', '3']));
   });
 });
 
@@ -132,6 +141,19 @@ describe('ledger', () => {
   it('signals', async () => {
     const r = await run(['ledger', 'signals', '--path', 'L.md'], mockIO({ 'L.md': ledgerMd }));
     expect(JSON.parse(r.out)).toHaveProperty('zeroMergeStreak');
+  });
+  it('signals defaults to zeroMergeStreak: true when --merged is omitted (unchanged prior behavior)', async () => {
+    const r = await run(['ledger', 'signals', '--path', 'L.md'], mockIO({ 'L.md': ledgerMd }));
+    expect(JSON.parse(r.out).zeroMergeStreak).toBe(true);
+  });
+  it('signals --merged reports zeroMergeStreak: false once a known PR in-window is confirmed merged', async () => {
+    // ledgerMd's two rows both carry pr: '#181'.
+    const r = await run(['ledger', 'signals', '--path', 'L.md', '--merged', '#181'], mockIO({ 'L.md': ledgerMd }));
+    expect(JSON.parse(r.out).zeroMergeStreak).toBe(false);
+  });
+  it('signals --merged leaves zeroMergeStreak: true when the merged set misses every in-window PR', async () => {
+    const r = await run(['ledger', 'signals', '--path', 'L.md', '--merged', '999'], mockIO({ 'L.md': ledgerMd }));
+    expect(JSON.parse(r.out).zeroMergeStreak).toBe(true);
   });
   it('append writes a row (bootstraps ledger if missing)', async () => {
     const io = mockIO();
