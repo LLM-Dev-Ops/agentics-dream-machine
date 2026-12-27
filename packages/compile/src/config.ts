@@ -20,7 +20,15 @@ export interface BuildStep {
 export interface EvaluatorEntrypoints {
   /** Command/glob for the benchmark corpus, e.g. an experiments run script. */
   bench?: string;
-  /** Flywheel gate entrypoint, if the target ships one. */
+  /**
+   * Flywheel gate entrypoint, if the target ships one. The scoped package
+   * `@metaharness/flywheel` has no `bin` field and cannot be invoked via
+   * `npx @metaharness/flywheel ...` (npm exits 1: "could not determine
+   * executable to run"); its `run`/`replay`/`graph`/`analyze` verbs are only
+   * reachable through the sibling `metaharness` host CLI's subcommand
+   * dispatch, e.g. `npx metaharness flywheel replay <bundle.json>`. Verified
+   * live 2026-12-27 (dream-cycle, evaluation-adapters night).
+   */
   flywheel?: string;
   /** Darwin evolution entrypoint. */
   darwin?: string;
