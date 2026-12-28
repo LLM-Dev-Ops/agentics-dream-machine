@@ -19,6 +19,7 @@ import { stamp, verify, verifySteps } from '@dream-machine/witness';
 import { serializeRoutine, scheduleInstructions } from '@dream-machine/schedule';
 import { renderDashboard } from './tui.js';
 import { classifyEntrypointResult, classifyConfiguredEntrypoints, type ExecResult } from './entrypoint.js';
+import { classifySupplyChainExposure, type NpmAuditJson } from './audit.js';
 
 export const VERSION = '0.1.1';
 
@@ -98,6 +99,7 @@ Commands:
   witness verify  <report-file> <commit> <witness>     Verify a claimed witness
   verify-entrypoint <label> --cmd "<command>"           Classify an evaluator entrypoint's liveness
   verify-entrypoints [config]                           Classify every evaluatorEntrypoints in a dream.config
+  audit-check                                           Classify npm audit severity, dev-only vs. prod-reachable
   tui             [--path LEDGER.md] [--no-color]      Render the dashboard
   version | --version                                  Print version
   help    | --help                                     This help
@@ -317,6 +319,30 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
           worst = Math.max(worst, r.verdict === 'live' ? 0 : r.verdict === 'blocked' ? 1 : 2);
         }
         return { code: worst, out: sink.out, err: sink.err };
+      }
+
+      case 'audit-check': {
+        if (!io.exec) {
+          sink.error('audit-check: this IO has no exec() — cannot run commands');
+          return { code: 1, out: sink.out, err: sink.err };
+        }
+        const parse = (r: ExecResult, label: string): NpmAuditJson => {
+          try {
+            return JSON.parse(r.stdout) as NpmAuditJson;
+          } catch {
+            sink.error(`audit-check: could not parse ${label} output as JSON`);
+            return {};
+          }
+        };
+        const allDeps = parse(await io.exec('npm audit --json'), 'npm audit --json');
+        const prodOnly = parse(await io.exec('npm audit --omit=dev --json'), 'npm audit --omit=dev --json');
+        const r = classifySupplyChainExposure(allDeps, prodOnly);
+        sink.log(`all-deps : ${r.all.verdict} — ${r.all.reason}`);
+        sink.log(`prod-only: ${r.prod.verdict} — ${r.prod.reason}`);
+        if (r.confinedToDev) {
+          sink.log('⚠ critical/high advisories are confined to devDependencies — not reachable from shipped code');
+        }
+        return { code: r.prod.verdict === 'blocked' ? 1 : 0, out: sink.out, err: sink.err };
       }
 
       case 'tui': {
