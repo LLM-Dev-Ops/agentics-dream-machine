@@ -333,7 +333,10 @@ export async function run(argv: string[], io: IO): Promise<RunResult> {
         } catch {
           md = emptyLedger();
         }
-        const noColor = flags['no-color'] === true || !!io.env.NO_COLOR;
+        // https://no-color.org: disable color when NO_COLOR is *present*, "regardless of
+        // its value" — `!!io.env.NO_COLOR` was falsy for `NO_COLOR=` (empty string), so an
+        // explicitly-set-but-empty NO_COLOR still leaked full ANSI output.
+        const noColor = flags['no-color'] === true || io.env.NO_COLOR !== undefined;
         sink.log(renderDashboard(md, { noColor, repo: flags.repo as string | undefined }));
         return { code: 0, out: sink.out, err: sink.err };
       }

@@ -335,4 +335,15 @@ describe('tui', () => {
     expect(r.code).toBe(0);
     expect(r.out).not.toMatch(/\x1b\[/);
   });
+
+  // dream-cycle 2026-12-29 (developer-experience, scan cli,tui): `!!io.env.NO_COLOR` is
+  // falsy for NO_COLOR='' (an explicitly-set-but-empty value), so `NO_COLOR=` still leaked
+  // full ANSI output — https://no-color.org requires disabling color on *presence* of the
+  // var "regardless of its value".
+  it('tui command honors NO_COLOR set to an empty string', async () => {
+    const md = appendRow(emptyLedger(), sampleRow({ verdict: 'ACCEPT' }));
+    const r = await run(['tui', '--path', 'L.md'], mockIO({ 'L.md': md }, { NO_COLOR: '' }));
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/\x1b\[/);
+  });
 });
