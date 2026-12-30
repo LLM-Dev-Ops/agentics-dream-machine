@@ -1,5 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { compile, validateConfig, defaultConfig, withDefaults, type DreamConfig } from './index.js';
+
+// This repo's own authoritative dream.config.json — the config the cloud
+// scheduler actually compiles every night for LLM-Dev-Ops/agentics-dream-machine.
+// Unlike the synthetic `metaharness` fixture below, this is the live config:
+// if it drifts out of sync with the compiler (or the compiler regresses),
+// nothing else in CI would catch it before the next nightly run.
+const selfConfigPath = fileURLToPath(new URL('../../../dream.config.json', import.meta.url));
+const selfConfig: DreamConfig = JSON.parse(readFileSync(selfConfigPath, 'utf8'));
 
 const metaharness: DreamConfig = {
   repo: 'ruvnet/metaharness',
@@ -124,6 +134,47 @@ describe('compile', () => {
   });
 
   it('golden-snapshot: metaharness prompt is stable', () => {
+    expect(prompt).toMatchSnapshot();
+  });
+});
+
+describe('compiler-parity: this repo\'s own dream.config.json', () => {
+  it('is itself a valid dream.config', () => {
+    expect(validateConfig(selfConfig).ok).toBe(true);
+  });
+
+  const prompt = compile(selfConfig);
+
+  it('compiles deterministically', () => {
+    expect(compile(selfConfig)).toBe(prompt);
+  });
+
+  it('targets the authoritative repo and cron', () => {
+    expect(prompt).toContain(selfConfig.repo);
+    expect(prompt).toContain(`cron \`${selfConfig.cron}\``);
+  });
+
+  it('contains every configured rotation slot and its scans', () => {
+    for (const s of selfConfig.slots) {
+      expect(prompt).toContain(`DEEP=${s.deep}`);
+      expect(prompt).toContain((s.scan as string[]).join(','));
+    }
+  });
+
+  it('contains every pipeline step marker', () => {
+    for (const marker of ['STEP 0:', 'STEP 0.5', 'STEP 0.6', 'STEP 1:', 'STEP 1.1', 'STEP 2:', 'STEP 3:', 'STEP 5–9', 'STEP 10–14', 'STEP 15', 'STEP 16', 'STEP 17', 'STEP 19', 'STEP 20', 'STEP 26', 'STOP CONDITIONS', 'FINAL REPORT', 'FINAL OPERATING PRINCIPLE']) {
+      expect(prompt).toContain(marker);
+    }
+  });
+
+  it('carries the load-bearing invariants verbatim', () => {
+    expect(prompt).toContain('ACCEPT | REJECT | INCONCLUSIVE');
+    expect(prompt).toContain('evaluation is not promotion');
+    expect(prompt).toMatch(/WITNESS=\$\(printf/);
+    expect(prompt).toContain('| Date | Deep | Finding | Issue | PR | Evaluated? | Verdict | Effect | Witness | Prior-night fates |');
+  });
+
+  it('golden-snapshot: this repo\'s compiled routine prompt is stable', () => {
     expect(prompt).toMatchSnapshot();
   });
 });
