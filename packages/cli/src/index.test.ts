@@ -133,6 +133,45 @@ describe('ledger', () => {
     const r = await run(['ledger', 'signals', '--path', 'L.md'], mockIO({ 'L.md': ledgerMd }));
     expect(JSON.parse(r.out)).toHaveProperty('zeroMergeStreak');
   });
+  it('signals with no --merged flag is byte-for-byte identical to the pre-flag output', async () => {
+    const r = await run(['ledger', 'signals', '--path', 'L.md'], mockIO({ 'L.md': ledgerMd }));
+    // Pinned literal: this is the exact JSON `ledger signals` emitted before the
+    // --merged flag existed, for this fixture ledger. Any change here is a real
+    // behavior change for the no-flag path, not just a self-comparison.
+    expect(r.out).toBe(
+      JSON.stringify(
+        {
+          zeroMergeStreak: true,
+          duplicateDirections: [],
+          lowScoreStreak: false,
+          blockedEvalStreak: false,
+          nightsConsidered: 2,
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+  });
+  it('signals --merged flips zeroMergeStreak to false once a real merged PR is named', async () => {
+    const r = await run(['ledger', 'signals', '--path', 'L.md', '--merged', '181'], mockIO({ 'L.md': ledgerMd }));
+    expect(JSON.parse(r.out).zeroMergeStreak).toBe(false);
+  });
+  it('signals --merged with a non-matching PR number leaves zeroMergeStreak true', async () => {
+    const r = await run(['ledger', 'signals', '--path', 'L.md', '--merged', '999'], mockIO({ 'L.md': ledgerMd }));
+    expect(JSON.parse(r.out).zeroMergeStreak).toBe(true);
+  });
+  it('signals --merged accepts a comma-separated list with optional "#" prefixes', async () => {
+    const r = await run(['ledger', 'signals', '--path', 'L.md', '--merged', '#999,#181'], mockIO({ 'L.md': ledgerMd }));
+    expect(JSON.parse(r.out).zeroMergeStreak).toBe(false);
+  });
+  it('signals --merged with no value or an empty string degrades to the no-flag default instead of crashing', async () => {
+    const bare = await run(['ledger', 'signals', '--path', 'L.md', '--merged'], mockIO({ 'L.md': ledgerMd }));
+    const empty = await run(['ledger', 'signals', '--path', 'L.md', '--merged', ''], mockIO({ 'L.md': ledgerMd }));
+    expect(bare.code).toBe(0);
+    expect(empty.code).toBe(0);
+    expect(JSON.parse(bare.out).zeroMergeStreak).toBe(true);
+    expect(JSON.parse(empty.out).zeroMergeStreak).toBe(true);
+  });
   it('append writes a row (bootstraps ledger if missing)', async () => {
     const io = mockIO();
     const r = await run(
